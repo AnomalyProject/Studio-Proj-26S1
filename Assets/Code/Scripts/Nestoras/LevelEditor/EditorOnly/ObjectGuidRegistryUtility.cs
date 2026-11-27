@@ -7,7 +7,7 @@ using UnityEngine;
 using UnityEditor;
 
 /// <summary>
-/// Nestoras Angelopoulos
+/// Nephele Angelopoulou
 /// 
 /// Utility script for populating and accessing the <see cref="ObjectGuidRegistry"/>.
 /// </summary>

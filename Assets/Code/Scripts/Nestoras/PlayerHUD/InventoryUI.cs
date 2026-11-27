@@ -5,7 +5,7 @@ using UnityEngine;
 using TMPro;
 
 /// <summary>
-/// Nestoras Angelopoulos
+/// Nephele Angelopoulou
 /// 
 /// Draws a hotbar with the correct number of slots and handles scrolling through them and updating their icons and counts when the inventory changes.
 /// </summary>

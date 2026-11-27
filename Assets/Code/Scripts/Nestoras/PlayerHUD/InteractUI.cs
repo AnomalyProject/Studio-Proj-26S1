@@ -3,7 +3,7 @@ using UnityEngine.UI;
 using UnityEngine;
 
 /// <summary>
-/// Nestoras Angelopoulos
+/// Nephele Angelopoulou
 /// 
 /// Displays an interact prompt when the player focuses an interactable object.
 /// </summary>

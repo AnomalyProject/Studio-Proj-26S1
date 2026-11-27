@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// Nestoras Angelopoulos
+/// Nephele Angelopoulou
 /// 
 /// Pause menu
 /// </summary>

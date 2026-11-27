@@ -1,7 +1,7 @@
 using UnityEngine;
 
 /// <summary>
-/// Nestoras Angelopoulos
+/// Nephele Angelopoulou
 /// 
 /// Script to spawn a prefab into the level.
 /// Meant to be used with a ModificationApplier.

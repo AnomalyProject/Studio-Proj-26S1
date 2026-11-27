@@ -2,7 +2,7 @@ using UnityEngine.InputSystem;
 using UnityEngine;
 
 /// <summary>
-/// Nestoras Angelopoulos
+/// Nephele Angelopoulou
 /// 
 /// Same as <see cref="InputIcon"/>but for sprites.
 /// </summary>

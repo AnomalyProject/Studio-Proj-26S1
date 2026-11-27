@@ -6,7 +6,7 @@ using UnityEditor;
 using System.Linq;
 
 /// <summary>
-/// Nestoras Angelopoulos
+/// Nephele Angelopoulou
 /// 
 /// Level editor window allowing the creation of <see cref="LevelModification"/>s using <see cref="SnapshotUtility"/>.
 /// Draws a diagram of the file that's about to be created.

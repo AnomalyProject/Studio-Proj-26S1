@@ -3,7 +3,7 @@ using UnityEngine.UI;
 using UnityEngine;
 
 /// <summary>
-/// Nestoras Angelopoulos
+/// Nephele Angelopoulou
 /// 
 /// A UI script that converts an input action name to the appropriate icon based on the player's current input device.
 /// </summary>

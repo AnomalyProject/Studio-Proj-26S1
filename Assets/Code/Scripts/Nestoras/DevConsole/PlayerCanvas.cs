@@ -1,7 +1,7 @@
 using UnityEngine;
 
 /// <summary>
-/// Nestoras Angelopoulos
+/// Nephele Angelopoulou
 /// 
 /// Script to make sure only one player canvas is loaded.
 /// </summary>

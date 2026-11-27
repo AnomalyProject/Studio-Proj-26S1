@@ -14,7 +14,7 @@ public class SnapshotIDEditor : Editor
 #endif
 
 /// <summary>
-/// Nestoras Angelopoulos
+/// Nephele Angelopoulou
 /// 
 /// A GUID wrapper for <see cref="GameObject"/>s that need to be tracked in <see cref="LevelModification"/>s.
 /// </summary>
@@ -26,6 +26,7 @@ public class SnapshotID : MonoBehaviour
     private void Awake() => EnsureGuid();
 
     private static Dictionary<string, SnapshotID> snapshotIDs = new Dictionary<string, SnapshotID>();
+    private static bool disableDuplicateCheck = true;
 
 #if UNITY_EDITOR
     // Runs in editor when object is created, duplicated, or modified
@@ -42,6 +43,8 @@ public class SnapshotID : MonoBehaviour
 
     private void EnsureGuid()
     {
+        if (disableDuplicateCheck) return;
+
         // Always generate if empty
         if (string.IsNullOrEmpty(guid))
         {

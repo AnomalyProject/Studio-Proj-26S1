@@ -3,7 +3,7 @@ using static SnapshotUtility;
 using UnityEngine;
 
 /// <summary>
-/// Nestoras Angelopoulos
+/// Nephele Angelopoulou
 /// 
 /// Object that holds all data needed to apply and revert a modification to the level.
 /// </summary>

@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEditor;
 
 /// <summary>
-/// Nestoras Angelopoulos
+/// Nephele Angelopoulou
 /// 
 /// Popup window showing important information about the modification system, such as how appliers work, how references are stored, and how additions / removals are handled.
 /// </summary>

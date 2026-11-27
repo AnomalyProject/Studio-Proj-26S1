@@ -2,7 +2,7 @@ using UnityEngine.Events;
 using UnityEngine;
 
 /// <summary>
-/// Nestoras Angelopoulos
+/// Nephele Angelopoulou
 /// 
 /// Simple utility for triggering stuff when GameObjects are toggled
 /// </summary>

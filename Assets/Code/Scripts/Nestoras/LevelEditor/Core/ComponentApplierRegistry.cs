@@ -8,7 +8,7 @@ using UnityEditor;
 #endif
 
 /// <summary>
-/// Nestoras Angelopoulos
+/// Nephele Angelopoulou
 /// 
 /// Registry of all <see cref="IComponentApplier"/>s. Used to delegate the application and reversal of <see cref="LevelModification"/>s at runtime.
 /// </summary>

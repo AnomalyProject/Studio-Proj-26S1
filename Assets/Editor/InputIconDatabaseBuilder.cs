@@ -5,7 +5,7 @@ using UnityEngine;
 using UnityEditor;
 
 /// <summary>
-/// Nestoras Angelopoulos
+/// Nephele Angelopoulou
 /// 
 /// Editor tool to export all input bindings for most common controllers and match them to sprites from the Xelu free icon pack.
 /// (This was used as a starting point before manual editing)

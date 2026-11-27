@@ -3,7 +3,7 @@ using System;
 using TMPro;
 
 /// <summary>
-/// Nestoras Angelopoulos
+/// Nephele Angelopoulou
 /// 
 /// Timer for the Void area.
 /// </summary>

@@ -3,7 +3,7 @@ using UnityEngine;
 using System;
 
 /// <summary>
-/// Nestoras Angelopoulos
+/// Nephele Angelopoulou
 /// 
 /// Interface for helper scripts that translate SerializedProperty paths and values to actual changes at runtime through Unity's API
 /// </summary>

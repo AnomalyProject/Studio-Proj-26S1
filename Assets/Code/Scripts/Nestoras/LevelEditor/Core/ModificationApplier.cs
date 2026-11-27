@@ -10,7 +10,7 @@ using UnityEngine.Events;
 using UnityEngine;
 
 /// <summary>
-/// Nestoras Angelopoulos
+/// Nephele Angelopoulou
 /// 
 /// Script that handles applying and reverting level modifications.
 /// Will delegate value application to <see cref="ComponentApplierRegistry"/> when possible, otherwise will attempt to apply changes using reflections (for custom components).

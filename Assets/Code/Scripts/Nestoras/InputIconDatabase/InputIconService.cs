@@ -5,7 +5,7 @@ using UnityEngine;
 using System;
 
 /// <summary>
-/// Nestoras Angelopoulos
+/// Nephele Angelopoulou
 /// 
 /// Observes latest input and broadcasts device changes to subscribed scripts.
 /// Also provides a method for retrieving the correct icon for a given input action based on the current device.

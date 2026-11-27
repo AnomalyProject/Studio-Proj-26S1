@@ -7,7 +7,7 @@ using UnityEditor;
 #endif
 
 /// <summary>
-/// Nestoras Angelopoulos
+/// Nephele Angelopoulou
 /// 
 /// Utility script for capturing a snapshot of the in-editor state of an entire hierarchy of GameObjects,
 /// Comparing snapshots to get all modified fields between them and their values,
