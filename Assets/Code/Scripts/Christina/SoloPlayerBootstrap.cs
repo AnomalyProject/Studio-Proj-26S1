@@ -17,5 +17,6 @@ public class SoloPlayerBootstrap : MonoBehaviour
         }
 
         Instantiate(soloPlayerPrefab, soloSpawnPoint.position, soloSpawnPoint.rotation);
+        //ta podia mou
     }
 }
