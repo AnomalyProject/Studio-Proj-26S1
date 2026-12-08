@@ -290,7 +290,12 @@ public class TextChatManager : NetworkBehaviour
     [ObserversRpc (runLocally: true)]
     public void EnableCheats()
     {
+        // christina: the RPC exists in every build so a modified game
+        // could still send it. A release build never unlocks the console.
+        if (!Debug.isDebugBuild) return;
+        
         notificationsManager.SetActive(true);
         IsDevConsoleUnlocked = true;
+        
     }
 }

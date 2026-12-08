@@ -314,6 +314,7 @@ public class DevConsole : MonoBehaviour
                     break;
             }
         }, "Passing <color=green>on</color>/<color=green>off</color> as arguments toggles automatic command logging. You may use '@' before your command to suppress the echo."));
+#if DEVELOPMENT_BUILD || UNITY_EDITOR
         RegisterCommand("exception", new CommandData("Causes an exception.", args =>
         {
             switch (args[0])
@@ -349,6 +350,7 @@ public class DevConsole : MonoBehaviour
                     throw new Exception("Test exception (Unity handled)");
             }
         }, "Arguments: <color=green>null</color> causes a null reference exception.\n<color=green>divide0</color> causes a devide by zero exception.\n<color=green>tasksetup</color> throws an unobserved exception on a new thread.\nUse <color=green>taskflush</color> to force garbage collection.\n<color=green>stack</color> causes a stack overflow.\n<color=green>crash</color> crashes the running process."));
+#endif
     }
     private static void StackOverflow() => StackOverflow();
     private void ClearScreen(string[] args)

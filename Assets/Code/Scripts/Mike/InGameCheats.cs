@@ -10,7 +10,7 @@ public class InGameCheats : MonoBehaviour
 
     private void Awake()
     {
-        if (Registered || !cheatsEnabled) return;
+        if (Registered || !cheatsEnabled || !Debug.isDebugBuild) return;
 
         DevConsole.CommandData richComm = new DevConsole.CommandData("Gives the player a lot of currency.", RichCheat);
         DevConsole.RegisterCommand("rich", richComm);
@@ -77,10 +77,14 @@ public class InGameCheats : MonoBehaviour
 
     [ServerRpc] private static void AddItemToPlayer_Server(PlayerBody player, ItemData item, int amount)
     {
+        if (!Debug.isDebugBuild) return;
+        
         player.Inventory.Add(item, amount);
     }
     [ObserversRpc] private static void ResetPlayerPosition()
     {
+        if (!Debug.isDebugBuild) return;
+        
         var localPlayer = PlayerBody.localPlayerBody;
         var controller = localPlayer.GetComponent<CharacterController>();
         controller.enabled = false;
