@@ -32,8 +32,10 @@ public class RefrenceManager : MonoBehaviour
         }
     }
 
+    // Christina: LoadLast no longer throws and returns a new SaveData when nothing valid exists.
+    // The ?? is a last guard, so CurrentSave is never null for the rest of the game.
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterAssembliesLoaded)]
-    private static void LoadLastSave() => CurrentSave = SaveSystem.LoadLast();
+    private static void LoadLastSave() => CurrentSave = SaveSystem.LoadLast() ?? new SaveData();
     public static void DeleteAllSaves()
     {
         SaveSystem.DeleteAllSaves();

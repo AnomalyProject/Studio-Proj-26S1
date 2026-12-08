@@ -1,6 +1,7 @@
 using Newtonsoft.Json;
 using System;
 using System.IO;
+using System.Linq;
 using UnityEngine;
 
 public static class SaveSystem
@@ -20,100 +21,129 @@ public static class SaveSystem
         }
     }
 
+    // Christina: Save is also called from a background thread (CollectibleInteractable uses
+    // Task.Run). The lock stops two saves from writing the same temp file at once.
+    private static readonly object saveLock = new object();
 
     public static void Save(SaveData data, int slotIndex)
     {
-        try //Trys to save in a certain Slot
+        try
         {
             string slotName = GetFileName(slotIndex);
-            string path = Path.Combine(SAVE_FOLDER, slotName); //Creates a full file path
-            //if (File.Exists(path)) File.Copy(path, path + ".bak", true); //Back ups in case already exists
-            File.WriteAllText(path, JsonConvert.SerializeObject(data)); //Writes to a file and turns SaveData to Json String, Serialization
+            string path = Path.Combine(SAVE_FOLDER, slotName);
+            string tempPath = path + ".tmp";
+            string json = JsonConvert.SerializeObject(data);
+
+            lock (saveLock)
+            {
+                // Christina: write the new save to a temp file first. A crash or power cut during
+                // the write then damages only the temp file, never the real save.
+                using (FileStream stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                using (StreamWriter writer = new StreamWriter(stream))
+                {
+                    writer.Write(json);
+                    writer.Flush();
+                    // Christina: push the bytes to the disk before the swap below, so the temp
+                    // file is complete even if Windows crashes right after.
+                    stream.Flush(true);
+                }
+
+                if (File.Exists(path))
+                {
+                    // Christina: File.Replace swaps the files in one step and keeps the previous
+                    // save as .bak, so a complete save is always on disk to fall back to.
+                    File.Replace(tempPath, path, path + ".bak");
+                }
+                else
+                {
+                    // Christina: File.Replace needs an existing target. The first save of a slot is a move.
+                    File.Move(tempPath, path);
+                }
+            }
+
             Debug.Log("Saved: " + slotName);
             OnSaveEvent?.Invoke(data);
         }
-        catch (Exception e)  //Error in case save doesn't work correclty
+        catch (Exception e)
         {
             Debug.LogError("Failed to save: " + e.Message);
         }
     }
 
     public static void QuickSave(SaveData data) => Save(data, slotIndex: 100);
-    public static SaveData Load(int slotIndex)  //Loads certain Slot
+    
+    public static SaveData Load(int slotIndex)
     {
-        try
+        string path = Path.Combine(SAVE_FOLDER, GetFileName(slotIndex));
+
+        // Christina: if the save is damaged (half-written JSON), the backup from the previous
+        // save is usually fine. Losing one save is better than losing all progress.
+        SaveData data = TryRead(path) ?? TryRead(path + ".bak");
+
+        if (data == null)
         {
-            string path;
-            string slotName = GetFileName(slotIndex);
-
-            path = Path.Combine(SAVE_FOLDER, slotName);
-
-            if (!File.Exists(path))
-            {
-                Debug.LogWarning("Save file not found: " + slotName);
-                return null;
-            }
-            Debug.Log("Loaded:" + slotName);
-            string json = File.ReadAllText(path);
-           
-            SaveData data = JsonConvert.DeserializeObject<SaveData>(json);
-
-            if (data != null)
-            {
-                OnLoadEvent?.Invoke(data);
-                return data;
-            }
-            else return LoadLast();
-        }
-        catch (Exception e)
-        {
-            Debug.LogError("Load failed: " + e.Message);
+            Debug.LogWarning("No valid save in slot " + slotIndex);
             return null;
         }
 
+        OnLoadEvent?.Invoke(data);
+        return data;
+    }
+    
+    // Christina: one place that reads and parses a save file. Any IO or JSON error returns null
+    // instead of throwing, so the caller can fall back to the backup.
+    private static SaveData TryRead(string path)
+    {
+        if (!File.Exists(path)) return null;
+
+        try
+        {
+            return JsonConvert.DeserializeObject<SaveData>(File.ReadAllText(path));
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"Could not read save '{Path.GetFileName(path)}': {e.Message}");
+            return null;
+        }
     }
 
     public static SaveData LoadLast()
     {
-        /*checks all the save files in the fileInfo , if a fileInfo has been more recent LastWriteTime from the last mostRecentFile
-        , becomes the new mostRecentFile*/
-        DirectoryInfo directoryInfo = new DirectoryInfo(SAVE_FOLDER);
-        FileInfo[] saveFiles = directoryInfo.GetFiles("*.txt");
-        FileInfo mostRecentFile = null;
-        string path;
-        string json;
-
-        foreach (FileInfo fileInfo in saveFiles)
+        try
         {
-            if (mostRecentFile == null)
+            FileInfo[] saveFiles = new DirectoryInfo(SAVE_FOLDER).GetFiles("*.txt");
+
+            // Christina: newest first. If the newest save and its backup are both damaged,
+            // the next newest file is tried instead of failing on the first bad one.
+            foreach (FileInfo file in saveFiles.OrderByDescending(f => f.LastWriteTimeUtc))
             {
-                mostRecentFile = fileInfo;
-            }
-            else if (fileInfo.LastWriteTime > mostRecentFile.LastWriteTime)
-            {
-                mostRecentFile = fileInfo;
+                SaveData data = TryRead(file.FullName) ?? TryRead(file.FullName + ".bak");
+                if (data == null) continue;
+
+                Debug.Log("Loaded:" + file.Name);
+                OnLoadEvent?.Invoke(data);
+                return data;
             }
         }
+        catch (Exception e)
+        {
+            // Christina: LoadLast runs at startup (RefrenceManager, AfterAssembliesLoaded). An
+            // exception here used to leave CurrentSave null and break every launch.
+            Debug.LogError("LoadLast failed: " + e.Message);
+        }
 
-        if (mostRecentFile != null)
-        {
-            path = mostRecentFile.FullName;//Sets path
-            Debug.Log("Loaded:" + mostRecentFile.Name);
-            json = File.ReadAllText(path); //Reads the file
-            SaveData data = JsonConvert.DeserializeObject<SaveData>(json); //Turns Json to SaveData ,Deserialization
-            if (data != null) OnLoadEvent?.Invoke(data);
-            return data;
-        }
-        else
-        {
-            Debug.Log("No save files found");
-            return new SaveData();
-        }
+        Debug.Log("No valid save files found, starting a new save");
+        return new SaveData();
     }
-
+    
     public static void DeleteSave(int slotIndex)
     {
         string filePath = Path.Combine(SAVE_FOLDER, GetFileName(slotIndex));
+
+        // Christina: delete the backup and any leftover temp file too. Otherwise Load would
+        // fall back to the .bak and bring the deleted save back.
+        File.Delete(filePath + ".bak");
+        File.Delete(filePath + ".tmp");
 
         if (File.Exists(filePath))
         {
@@ -124,19 +154,27 @@ public static class SaveSystem
 
         Debug.Log($"Save at slot {slotIndex} not found.");
     }
+
     public static void DeleteAllSaves()
     {
         if (Directory.Exists(SAVE_FOLDER))
         {
             DirectoryInfo direct = new DirectoryInfo(SAVE_FOLDER);
-            foreach (FileInfo file in direct.GetFiles("*.txt")) //Deletes every save file from folder
+
+            // Christina: the .bak and .tmp files hold saves too. Leaving them would let
+            // Load restore progress the player chose to delete.
+            foreach (FileInfo file in direct.GetFiles("*.txt")
+                         .Concat(direct.GetFiles("*.bak"))
+                         .Concat(direct.GetFiles("*.tmp")))
             {
                 file.Delete();
             }
             Debug.Log("All saves have been deleted!");
         }
     }
+    
     static string GetFileName(int slotIndex) => $"{SAVE_PREFIX}{slotIndex}.txt";
+    
     public static bool SaveExists(int slotIndex)
     {
         string path = Path.Combine(SAVE_FOLDER, GetFileName(slotIndex));
