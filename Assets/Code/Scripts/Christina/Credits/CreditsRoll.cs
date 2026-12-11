@@ -27,6 +27,11 @@ public class CreditsRoll : MonoBehaviour
 
     private RectTransform viewport;
 
+    /// <summary>
+    /// Seconds from the first line entering to the last line leaving.
+    /// </summary>
+    public float Duration => scrollDuration;
+
     private void Awake()
     {
         viewport = (RectTransform)transform;

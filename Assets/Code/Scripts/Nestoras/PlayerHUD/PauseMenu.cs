@@ -34,8 +34,8 @@ public class PauseMenu : MonoBehaviour
     }
     public async void TogglePauseMenu(InputBridge.InputContext context)
     {
-        // Disable when in Main Menu
-        if (MainMenuManager.Instance != null)
+        // Disable when in Main Menu or during the credits
+        if (MainMenuManager.Instance != null || CreditsController.IsOpen)
         {
             root.gameObject.SetActive(false);
             return;

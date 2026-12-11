@@ -1,24 +1,36 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// Background slideshow for the credits (a Ken Burns effect): each sprite is shown slightly zoomed in,
-/// pans slowly sideways, fades out, and the next one fades in. The sprites loop in list order.
-/// Sits on the "Slideshow" object, which is the parent of the slide Image.
+/// Background slideshow for the credits (a Ken Burns effect): each sprite is shown once, slightly zoomed in,
+/// pans slowly sideways, fades out, and the next one fades in. The credits time the slides don't use stays black,
+/// half before the first slide and half after the last one.
+/// Sits on the "Slideshow" object, which is the parent of the slide Image. CreditsController starts it.
 /// </summary>
 public class CreditsSlideshow : MonoBehaviour
 {
+    [Serializable]
+    private class Slide
+    {
+        [SerializeField] private Sprite sprite;
+        [SerializeField, Min(1f), Tooltip("Seconds this slide stays on screen, fades included.")]
+        private float duration = 20f;
+
+        public Sprite Sprite => sprite;
+        public float Duration => duration;
+    }
+
     [Header("Slides")]
-    [SerializeField, Tooltip("Any number of sprites. They play in list order and start over after the last one.")]
-    private List<Sprite> slides = new();
+    [SerializeField, Tooltip("Each slide is shown once, in list order. The credits time they don't use is black, half before the first slide and half after the last.")]
+    private List<Slide> slides = new();
     [SerializeField] private Image slideImage;
     [SerializeField] private AspectRatioFitter slideFitter;
 
     [Header("Animation")]
-    [SerializeField, Min(1f), Tooltip("Seconds each slide stays on screen, fades included.")]
-    private float slideDuration = 18f;
     [SerializeField, Min(0.1f), Tooltip("Seconds of fade in at the start and fade out at the end of each slide.")]
     private float fadeDuration = 1.5f;
     [SerializeField, Range(1f, 1.5f), Tooltip("How much the slide is zoomed in. More zoom gives a longer pan.")]
@@ -32,10 +44,13 @@ public class CreditsSlideshow : MonoBehaviour
         frame = (RectTransform)transform;
     }
 
-    private void Start()
+    /// <summary>
+    /// Shows each slide once within the credits' length, with black before the first slide and after the last.
+    /// </summary>
+    public void Play(float creditsDuration)
     {
-        // an empty slot in the list has no size to fit or pan, so drop it instead of stopping the slideshow
-        slides.RemoveAll(slide => slide == null);
+        // an empty slot has no size to fit or pan, so drop it instead of stopping the slideshow
+        slides.RemoveAll(slide => slide.Sprite == null);
 
         if (slides.Count == 0 || slideImage == null || slideFitter == null)
         {
@@ -45,23 +60,30 @@ public class CreditsSlideshow : MonoBehaviour
             return;
         }
 
-        StartCoroutine(PlaySlides());
+        StartCoroutine(PlaySlides(creditsDuration));
     }
 
-    private IEnumerator PlaySlides()
+    private IEnumerator PlaySlides(float creditsDuration)
     {
-        int index = 0;
-        bool moveRight = true;
-
-        while (true)
+        float slidesDuration = slides.Sum(slide => slide.Duration);
+        if (slidesDuration > creditsDuration)
         {
-            ShowSlide(slides[index]);
-            yield return AnimateSlide(moveRight);
+            Debug.LogWarning($"[CreditsSlideshow] The slides need {slidesDuration} s but the credits last {creditsDuration} s, so the last ones won't be shown.");
+        }
 
-            index = (index + 1) % slides.Count;
+        // the time the slides don't use is black, split evenly between the start and the end
+        SetAlpha(0f);
+        yield return new WaitForSeconds(Mathf.Max(0f, creditsDuration - slidesDuration) / 2f);
+
+        bool moveRight = true;
+        foreach (Slide slide in slides)
+        {
+            ShowSlide(slide.Sprite);
+            yield return AnimateSlide(slide.Duration, moveRight);
             // alternate the direction so consecutive slides don't all drift the same way
             moveRight = !moveRight;
         }
+        // the last slide ends faded out, so the rest of the credits stays black
     }
 
     private void ShowSlide(Sprite sprite)
@@ -72,23 +94,23 @@ public class CreditsSlideshow : MonoBehaviour
         frame.localScale = new Vector3(zoom, zoom, 1f);
     }
 
-    private IEnumerator AnimateSlide(bool moveRight)
+    private IEnumerator AnimateSlide(float duration, bool moveRight)
     {
         float elapsed = 0f;
 
-        while (elapsed < slideDuration)
+        while (elapsed < duration)
         {
             elapsed += Time.deltaTime;
 
             // the furthest the slide can move before its edge shows; recalculated every frame
             // so a window resize mid-slide never reveals a gap
             float maxOffset = (slideImage.rectTransform.rect.width * zoom - frame.rect.width) * 0.5f;
-            float x = Mathf.Lerp(-maxOffset, maxOffset, elapsed / slideDuration);
+            float x = Mathf.Lerp(-maxOffset, maxOffset, elapsed / duration);
             frame.anchoredPosition = new Vector2(moveRight ? x : -x, 0f);
 
             // fade in at the start and out at the end; the two ramps meet at full opacity in the middle
             float fadeIn = elapsed / fadeDuration;
-            float fadeOut = (slideDuration - elapsed) / fadeDuration;
+            float fadeOut = (duration - elapsed) / fadeDuration;
             SetAlpha(Mathf.Clamp01(Mathf.Min(fadeIn, fadeOut)));
 
             yield return null;

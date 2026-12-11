@@ -3,20 +3,29 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 /// <summary>
-/// Runs the credits scene: starts the music, plays the roll, lets the player skip, and returns to the main menu.
+/// Runs the credits scene: starts the music, the slideshow and the roll, lets the player skip, and returns to the main menu.
 /// Music, the black fade and scene loading come from the persistent managers that Bootstrap creates; when the
 /// scene is played on its own they don't exist, and the credits still run but stay in this scene when they end.
 /// </summary>
 public class CreditsController : MonoBehaviour
 {
     [SerializeField] private CreditsRoll roll;
+    [SerializeField] private CreditsSlideshow slideshow;
     [SerializeField, Tooltip("Leave empty until the credits track is ready.")]
     private AudioClip creditsMusic;
 
+    // the pause menu opens whenever the input context switches to UI, so it reads this to stay closed in the credits
+    public static bool IsOpen { get; private set; }
+
     private bool isEnding;
+
+    // statics survive between Play sessions because domain reload is off in the Editor
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetIsOpen() => IsOpen = false;
 
     private void OnEnable()
     {
+        IsOpen = true;
         InputBridge.Actions.UI.Cancel.started += OnSkipPressed;
         // Esc is bound to Global/Toggle UI in IA_Global, not to UI/Cancel, so we listen to both
         InputBridge.Actions.Global.ToggleUI.started += OnSkipPressed;
@@ -24,6 +33,7 @@ public class CreditsController : MonoBehaviour
 
     private void OnDisable()
     {
+        IsOpen = false;
         InputBridge.Actions.UI.Cancel.started -= OnSkipPressed;
         InputBridge.Actions.Global.ToggleUI.started -= OnSkipPressed;
     }
@@ -46,6 +56,8 @@ public class CreditsController : MonoBehaviour
             AudioManager.Instance.CrossFadeMusic(creditsMusic);
         }
 
+        // the slides share the roll's length, so the black ending lines up with the last line leaving
+        slideshow.Play(roll.Duration);
         yield return roll.Play();
         EndCredits();
     }
