@@ -63,6 +63,14 @@ public class EnemyPawn : NetworkBehaviour
     [SerializeField] private GameObject shadowParticles;
     [SerializeField] private GameObject bodyVisuals;
     [SerializeField] private float startUnstuckTimer = 0.5f;
+
+    // Why: true while StartUnStuck runs. CheckStuck uses it so it does not start a second
+    // routine every frame while the first one is still running (off-navmesh case).
+    private bool isUnsticking;
+
+    // Why: true while StartUnStuck has the body hidden. If a state change kills the routine
+    // before ToggleShadow(true), StopAll uses it to show the body again.
+    private bool isHiddenByUnstuck;
     #endregion
     
     #region Events
@@ -224,7 +232,11 @@ public class EnemyPawn : NetworkBehaviour
     public void CheckStuck(Transform target, bool stuckOverride)
     {
         if (!isServer) return;
-        
+
+        // Why: an unstuck routine is already running. Without this, the off-navmesh branch
+        // below starts a new coroutine on every frame until the warp happens.
+        if (isUnsticking) return;
+
         if (stuckOverride)
         {
             StartCoroutine(StartUnStuck(target));
@@ -266,14 +278,24 @@ public class EnemyPawn : NetworkBehaviour
     private IEnumerator StartUnStuck(Transform target)
     {
         if (!isServer) yield break;
-        
+
+        // Why: set before the first yield, so CheckStuck ignores calls from now on.
+        isUnsticking = true;
+
         anim.SetBool("IsWalk", false);
         ToggleShadow(isVisible: false);
+        // Why: from here the body is hidden on every client, and StopAll must know it.
+        isHiddenByUnstuck = true;
+
         yield return new WaitForSeconds(startUnstuckTimer);
         UnStuck(target);
-        
+
         yield return new WaitForSeconds(startUnstuckTimer);
         ToggleShadow(isVisible: true);
+        // Why: clear both flags before ChangeState. ChangeState runs BaseState.Enter, which
+        // calls StopAll, and StopAll must not show the body a second time.
+        isHiddenByUnstuck = false;
+        isUnsticking = false;
         brain.ChangeState(EnemyBrain.StateID.Idle);
     }
     
@@ -557,6 +579,19 @@ public class EnemyPawn : NetworkBehaviour
 
         StopAllCoroutines();
         if (agent.hasPath) agent.ResetPath();
+
+        // Why: StopAllCoroutines may have killed StartUnStuck between ToggleShadow(false) and
+        // ToggleShadow(true). Show the body again, or the Stalker stays invisible for the rest
+        // of the session. ToggleShadow is bufferLast, so this also fixes what players who
+        // join later receive.
+        if (isHiddenByUnstuck)
+        {
+            ToggleShadow(isVisible: true);
+            isHiddenByUnstuck = false;
+        }
+
+        // Why: the routine is gone, so CheckStuck may start a new one when needed.
+        isUnsticking = false;
     }
     #endregion
 
