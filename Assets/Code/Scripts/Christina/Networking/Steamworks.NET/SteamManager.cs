@@ -65,6 +65,26 @@ public class SteamManager : MonoBehaviour {
 		Debug.LogWarning(pchDebugText);
 	}
 
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+	// Why: this runs at startup, before the game's UI is ready, so a native Windows
+	// message box is the only reliable way to tell the player.
+	[System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "MessageBoxW", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+	private static extern int MessageBox(System.IntPtr hWnd, string text, string caption, uint type);
+
+	private const uint MB_ICONERROR = 0x10;
+	// Why: keep the box above the fullscreen game window, so the player sees it.
+	private const uint MB_SETFOREGROUND = 0x10000;
+	private const uint MB_TOPMOST = 0x40000;
+#endif
+
+	private static void ShowFatalError(string message) {
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+		MessageBox(System.IntPtr.Zero, message, "Anomalift", MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST);
+#else
+		Debug.LogError(message);
+#endif
+	}
+
 #if UNITY_2019_3_OR_NEWER
 	// In case of disabled Domain Reload, reset static members before entering Play Mode.
 	[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -113,11 +133,12 @@ public class SteamManager : MonoBehaviour {
 			// Note that this will run which ever version you have installed in steam. Which may not be the precise executable
 			// we were currently running.
 
-			// Once you get a Steam AppID assigned by Valve, you need to replace AppId_t.Invalid with it and
-			// remove steam_appid.txt from the game depot. eg: "(AppId_t)480" or "new AppId_t(480)".
 			// See the Valve documentation for more information: https://partner.steamgames.com/doc/sdk/api#initialization_and_shutdown
 #if !UNITY_EDITOR
-			if (SteamAPI.RestartAppIfNecessary(AppId_t.Invalid)) {
+			// Why: with AppId_t.Invalid this check did nothing. With the real AppID, a player who
+			// starts the game exe directly gets the game relaunched through Steam, so
+			// SteamAPI.Init always finds the Steam client and the right app.
+			if (SteamAPI.RestartAppIfNecessary(new AppId_t(4383780))) {
 				Debug.Log("[Steamworks.NET] Shutting down because RestartAppIfNecessary returned true. Steam will restart the application.");
 
 				Application.Quit();
@@ -128,6 +149,8 @@ public class SteamManager : MonoBehaviour {
 		catch (System.DllNotFoundException e) { // We catch this exception here, as it will be the first occurrence of it.
 			Debug.LogError("[Steamworks.NET] Could not load [lib]steam_api.dll/so/dylib. It's likely not in the correct location. Refer to the README for more details.\n" + e, this);
 
+			// Why: without this the game closes with no explanation.
+			ShowFatalError("Anomalift could not load the Steam library. Please verify the game files in Steam.");
 			Application.Quit();
 			return;
 		}
@@ -145,6 +168,13 @@ public class SteamManager : MonoBehaviour {
 		if (!m_bInitialized) {
 			Debug.LogError("[Steamworks.NET] SteamAPI_Init() failed. Refer to Valve's documentation or the comment above this line for more information.", this);
 
+#if !UNITY_EDITOR
+			// Why: lobbies, invites and player identity all need Steam. Continuing without it
+			// leaves the player in a game where nothing online works and errors come later.
+			// Say why and quit. The editor keeps running, so developers can work without Steam.
+			ShowFatalError("Anomalift could not connect to Steam.\n\nMake sure Steam is running and you are logged in, then start the game from your Steam library.");
+			Application.Quit();
+#endif
 			return;
 		}
 

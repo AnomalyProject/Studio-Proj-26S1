@@ -9,4 +9,7 @@
 		"recursive" "1"
 	}
 	"FileExclusion" "temp/*"
+	// Why: with steam_appid.txt next to the exe, RestartAppIfNecessary always returns false,
+	// so the game would not relaunch through Steam. Keep it out of what players download.
+	"FileExclusion" "steam_appid.txt"
 }
