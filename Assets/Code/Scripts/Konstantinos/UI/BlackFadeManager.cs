@@ -14,6 +14,10 @@ public class BlackFadeManager : MonoBehaviour
     public float TransitionTime => transitionTime;
     private float targetAlpha = 1f;
 
+    // the first frame after a scene load can take ~0.5 s, which would finish the fade in one step;
+    // frames up to 0.1 s (10 fps) still count fully, so fades keep their length on slow machines
+    private const float maxFrameTime = 0.1f;
+
     private void Awake()
     {
         if (Instance != null)
@@ -52,7 +56,7 @@ public class BlackFadeManager : MonoBehaviour
 
         while (!Mathf.Approximately(overlay.color.a, targetAlpha))
         {
-            color.a = Mathf.MoveTowards(overlay.color.a, targetAlpha, Time.unscaledDeltaTime / transitionTime);
+            color.a = Mathf.MoveTowards(overlay.color.a, targetAlpha, Mathf.Min(Time.unscaledDeltaTime, maxFrameTime) / transitionTime);
             overlay.color = color;
             yield return null;
         }

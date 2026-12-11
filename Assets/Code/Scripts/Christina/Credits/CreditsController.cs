@@ -3,9 +3,9 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 /// <summary>
-/// Runs the credits scene: starts the music, plays the roll, lets the player skip, and ends the scene.
-/// Music and the black fade come from the persistent managers that Bootstrap creates; when the scene
-/// is played on its own they don't exist, and the credits still run without them.
+/// Runs the credits scene: starts the music, plays the roll, lets the player skip, and returns to the main menu.
+/// Music, the black fade and scene loading come from the persistent managers that Bootstrap creates; when the
+/// scene is played on its own they don't exist, and the credits still run but stay in this scene when they end.
 /// </summary>
 public class CreditsController : MonoBehaviour
 {
@@ -32,6 +32,14 @@ public class CreditsController : MonoBehaviour
     {
         // the credits may be opened from a scene that left the Player map active, and UI/Cancel lives on the UI map
         InputBridge.SetContext(InputBridge.InputContext.UI);
+        // nothing in the credits can be clicked; the main menu shows the cursor again when it loads
+        Cursor.visible = false;
+
+        if (BlackFadeManager.Instance != null)
+        {
+            // the main menu fades to black before it loads this scene
+            BlackFadeManager.Instance.FadeOut();
+        }
 
         if (creditsMusic != null && AudioManager.Instance != null)
         {
@@ -67,7 +75,14 @@ public class CreditsController : MonoBehaviour
             yield return new WaitForSeconds(BlackFadeManager.Instance.TransitionTime);
         }
 
-        // TODO: return to the main menu here once the Credits button exists in the menu
-        Debug.Log("[CreditsController] Credits ended. Returning to the main menu is not hooked up yet.");
+        if (SceneLoader.Instance == null)
+        {
+            Debug.Log("[CreditsController] Credits ended. Play from Bootstrap to return to the main menu.");
+            yield break;
+        }
+
+        // a music fade that is still running would also fade out the menu music after the menu starts it
+        if (AudioManager.Instance != null) AudioManager.Instance.StopMusic();
+        SceneLoader.Instance.LoadScene("MainMenu");
     }
 }

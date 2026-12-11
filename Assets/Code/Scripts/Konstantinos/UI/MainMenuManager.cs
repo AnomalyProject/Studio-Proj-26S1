@@ -258,6 +258,22 @@ public class MainMenuManager : MonoBehaviour
         SettingsManager.Open(); 
     }
 
+    public void OpenCredits()
+    {
+        StartCoroutine(OpenCreditsWithFade());
+    }
+    private IEnumerator OpenCreditsWithFade()
+    {
+        SetMenuActivity(false);
+        SettingsManager.Instance?.SwitchCanvasMode(RenderMode.ScreenSpaceOverlay); // makes Settings screen space
+        if (BlackFadeManager.Instance != null)
+        {
+            BlackFadeManager.Instance.FadeIn();
+            yield return new WaitForSeconds(BlackFadeManager.Instance.TransitionTime);
+        }
+        SceneLoader.Instance.LoadScene("Credits");
+    }
+
     public void QuitGame()
     {
         Application.Quit();
