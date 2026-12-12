@@ -40,8 +40,13 @@ public class CompositeVendor : VendorBase
         return stack;
     }
 
-    [ServerRpc] public Task<bool> RequestTransfer_Server(int slotIndex, Inventory toInventory)
+    // Why: requireOwnership: false, because nobody owns a vending machine and every player
+    // must be able to buy from it. IsSenderOf checks the owner of the buyer's inventory, so a
+    // client cannot buy with another player's currency or into another player's inventory.
+    [ServerRpc(requireOwnership: false)]
+    public Task<bool> RequestTransfer_Server(int slotIndex, Inventory toInventory, RPCInfo info = default)
     {
+        if (toInventory == null || !info.IsSenderOf(toInventory.parent)) return Task.FromResult(false);
         if (!itemStash.TryGet(slotIndex, out IReadOnlyItemStack stack)) return Task.FromResult(false);
         if (!CanBuyerAfford(stack, toInventory, out int stackPrice)) return Task.FromResult(false);
         bool success = itemStash.TryTransferExact(slotIndex, toInventory);

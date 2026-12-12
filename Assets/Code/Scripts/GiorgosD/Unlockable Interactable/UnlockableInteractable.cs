@@ -35,8 +35,18 @@ public class UnlockableInteractable : NetworkBehaviour, IInteractable<PlayerBody
     /// </summary>
     /// <param name="interactor"></param>
     /// <returns></returns>
-    [ServerRpc] public Task<bool> TryInteract(PlayerBody interactor)
+    // Why: TryInteract implements IInteractable, so its signature cannot change.
+    // It now only forwards to the RPC below, which can take the extra RPCInfo parameter.
+    public Task<bool> TryInteract(PlayerBody interactor) => TryInteract_ServerRpc(interactor);
+
+    // Why: requireOwnership: false, because nobody owns an unlockable and every player must
+    // be able to use it. IsSenderOf rejects a client that names another player's body, so
+    // nobody can spend another player's items.
+    [ServerRpc(requireOwnership: false)]
+    private Task<bool> TryInteract_ServerRpc(PlayerBody interactor, RPCInfo info = default)
     {
+        if (!info.IsSenderOf(interactor)) return Task.FromResult(false);
+
         if (!isLocked)
         {
             OnSuccess_Observers();

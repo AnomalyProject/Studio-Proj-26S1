@@ -37,8 +37,16 @@ public class ItemPickup : NetworkBehaviour, IInteractable<PlayerBody>
     {
         return Task.FromResult(true); //If there is no items doesnt let interact
     }
-    [ServerRpc] public Task<bool> TryInteract(PlayerBody player)
+    // Why: TryInteract implements IInteractable, so its signature cannot change.
+    // It now only forwards to the RPC below, which can take the extra RPCInfo parameter.
+    public Task<bool> TryInteract(PlayerBody player) => TryInteract_ServerRpc(player);
+
+    // Why: requireOwnership: false, because nobody owns a pickup and every player must be
+    // able to pick it up. IsSenderOf rejects a client that names another player's body.
+    [ServerRpc(requireOwnership: false)]
+    private Task<bool> TryInteract_ServerRpc(PlayerBody player, RPCInfo info = default)
     {
+        if (!info.IsSenderOf(player)) return Task.FromResult(false);
         return HandlePickup_Server(player);
     }
     public void SetStack(ItemStack stack) => itemStack.SetStack(stack);

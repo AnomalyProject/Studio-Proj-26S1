@@ -16,9 +16,18 @@ public class MasterUnlockable : NetworkBehaviour, IInteractable<MonoBehaviour>
         return Task.FromResult(true);
     }
 
-    [ServerRpc]                                               //ensures that the server handles the logic check
-    public Task<bool> TryInteract(MonoBehaviour interactor)
+    // Why: TryInteract implements IInteractable, so its signature cannot change.
+    // It now only forwards to the RPC below, which can take the extra RPCInfo parameter.
+    public Task<bool> TryInteract(MonoBehaviour interactor) => TryInteract_ServerRpc(interactor);
+
+    // Why: requireOwnership: false, because nobody owns this object and every player must be
+    // able to try it. "as NetworkIdentity" gives null for anything that is not networked,
+    // and then only the host passes.
+    [ServerRpc(requireOwnership: false)]                      //ensures that the server handles the logic check
+    private Task<bool> TryInteract_ServerRpc(MonoBehaviour interactor, RPCInfo info = default)
     {
+        if (!info.IsSenderOf(interactor as NetworkIdentity)) return Task.FromResult(false);
+
         bool isFullyUnlocked = CheckIfAllUnlocked();         //checks if player has all requirments
 
         TriggerEvent_Observers(isFullyUnlocked);

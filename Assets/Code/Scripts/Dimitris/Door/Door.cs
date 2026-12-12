@@ -19,8 +19,18 @@ public class Door : NetworkBehaviour, IInteractable<MonoBehaviour>
         return Task.FromResult(!anim.isPlaying);  // Interaction is only allowed if not animating
     }
     // Attempts to interact with the door
-    [ServerRpc] public Task<bool> TryInteract(MonoBehaviour Interactor) 
+    // Why: TryInteract implements IInteractable, so its signature cannot change.
+    // It now only forwards to the RPC below, which can take the extra RPCInfo parameter.
+    public Task<bool> TryInteract(MonoBehaviour Interactor) => TryInteract_ServerRpc(Interactor);
+
+    // Why: requireOwnership: false, because nobody owns a door and every player must be able
+    // to open it. The interactor can be a PlayerBody or a server object. "as NetworkIdentity"
+    // gives null for anything that is not networked, and then only the host passes.
+    [ServerRpc(requireOwnership: false)]
+    private Task<bool> TryInteract_ServerRpc(MonoBehaviour Interactor, RPCInfo info = default)
     {
+        if (!info.IsSenderOf(Interactor as NetworkIdentity)) return Task.FromResult(false);
+
         ToggleDoor_Server();
         return Task.FromResult(true);     
     }

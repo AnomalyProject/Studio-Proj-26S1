@@ -113,7 +113,20 @@ public class LevelExitPoint : NetworkBehaviour, IInteractable<PlayerBody>
     /// Enables/Disables the interaction mode.
     /// </summary>
     /// <param name="active"></param>
-    [ServerRpc] public void SetInteraction(bool active) => bIsAvailable.value = active;
-    [ServerRpc] public void SetChoice(bool hasAnomaly) => bHasAnomaly.value = hasAnomaly;
+    // Why: nobody owns an elevator, so requireOwnership must be false with the new rules.
+    // IsFromHost keeps clients from opening, closing or re-labelling elevators.
+    [ServerRpc(requireOwnership: false)]
+    public void SetInteraction(bool active, RPCInfo info = default)
+    {
+        if (!info.IsFromHost()) return;
+        bIsAvailable.value = active;
+    }
+
+    [ServerRpc(requireOwnership: false)]
+    public void SetChoice(bool hasAnomaly, RPCInfo info = default)
+    {
+        if (!info.IsFromHost()) return;
+        bHasAnomaly.value = hasAnomaly;
+    }
     #endregion
 }

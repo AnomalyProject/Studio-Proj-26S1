@@ -16,8 +16,18 @@ public abstract class InteractableVendor : VendorBase, IInteractable<PlayerBody>
         base.OnSpawned();
         priceText.text = usageCost == 0? "For Free!": $"Only {usageCost} Duckies!";
     }
-    [ServerRpc] public async Task<bool> TryInteract(PlayerBody interactor)
+    // Why: TryInteract implements IInteractable, so its signature cannot change.
+    // It now only forwards to the RPC below, which can take the extra RPCInfo parameter.
+    public Task<bool> TryInteract(PlayerBody interactor) => TryInteract_ServerRpc(interactor);
+
+    // Why: requireOwnership: false, because nobody owns a vending machine and every player
+    // must be able to use it. IsSenderOf rejects a client that names another player's body,
+    // so nobody can pay with another player's currency.
+    [ServerRpc(requireOwnership: false)]
+    private async Task<bool> TryInteract_ServerRpc(PlayerBody interactor, RPCInfo info = default)
     {
+        if (!info.IsSenderOf(interactor)) return false;
+
         bool canInteract = await CanInteract(interactor);
         if (!canInteract) return false;
 

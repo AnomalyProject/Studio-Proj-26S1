@@ -49,7 +49,11 @@ public class EnemySounds : NetworkBehaviour
     /// <summary>
     /// Gets called by anim event to play footstep sounds.
     /// </summary>
-    [ObserversRpc]
+    // Why: not an RPC. The animation event fires on every machine, because each one plays the
+    // Stalker's Animator (NetworkAnimator keeps it in sync), so each machine plays its own step.
+    // As an ObserversRpc, the server relayed every client's call to everyone, so each step
+    // played once per player. With the strict network rules, clients would log "without
+    // server" on every step instead.
     public void FootStep()
     {
         int index = Random.Range(minFootSteps, maxFootSteps);

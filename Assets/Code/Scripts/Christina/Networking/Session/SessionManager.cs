@@ -446,6 +446,10 @@ public class SessionManager : NetworkBehaviour, IPlayerEvents
             SendCommandErrorIfFailed(sender, SessionCommandResult.Failed(
                 SessionErrorCode.InvalidState,
                 "Incorrect lobby password."));
+            // Why: a peer that fails the password check must not stay connected. While
+            // connected it still receives game state and can send RPCs. The helper waits a
+            // moment so the error message reaches the client before the connection closes.
+            StartCoroutine(ForceDisconnectPlayerAfterKickNotice(sender));
             return;
         }
 
@@ -458,6 +462,8 @@ public class SessionManager : NetworkBehaviour, IPlayerEvents
                     "Could not verify Steam lobby identity."
                 )
             );
+            // Why: a peer whose Steam identity cannot be verified is not a player of this session.
+            StartCoroutine(ForceDisconnectPlayerAfterKickNotice(sender));
             return;
         }
 
@@ -470,12 +476,21 @@ public class SessionManager : NetworkBehaviour, IPlayerEvents
                     "You were removed from this session."
                 )
             );
+            // Why: a kicked player who connects again must be removed again, not left connected.
+            StartCoroutine(ForceDisconnectPlayerAfterKickNotice(sender));
             return;
         }
 
         SessionCommandResult result = TryAcceptJoin(sender, steamID, displayName);
 
-        if (SendCommandErrorIfFailed(sender, result)) return;
+        if (SendCommandErrorIfFailed(sender, result))
+        {
+            // Why: a peer that was not accepted (for example, the session is full or the match
+            // has started) has no reason to stay connected. Clients send RequestJoinSession only
+            // once per connection (SteamSessionBridge, SessionReconnectService), so closing the
+            // connection does not cut off a retry.
+            StartCoroutine(ForceDisconnectPlayerAfterKickNotice(sender));
+        }
     }
 
     private bool TryRestoreExistingSession(PlayerID sender)

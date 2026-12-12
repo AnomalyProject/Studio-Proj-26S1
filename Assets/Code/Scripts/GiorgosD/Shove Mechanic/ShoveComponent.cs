@@ -101,32 +101,35 @@ public class ShoveComponent : NetworkBehaviour
     }
 
     /// <summary>
-    /// Gets Shove component of other player to pass it to the RPCs
+    /// Asks the server to push the other player
     /// </summary>
     /// <param name="player"></param>
     /// <param name="force"></param>
     private void PushPlayer(PlayerBody player, Vector3 force)
     {
-        if (player.TryGetComponent<ShoveComponent>(out ShoveComponent shoveTarget))
-        {
-            if (player.OwnerPlayerID.HasValue)
-            { 
-                shoveTarget.SendShoveRPC(player.OwnerPlayerID.Value, force);
-            }
-        }
+        // Why: with the new network rules a ServerRpc goes through only from the owner of the
+        // object it is called on. Each player owns only their own ShoveComponent, so the request
+        // goes through ours, and the server forwards the push to the target's owner.
+        RequestShove_ServerRpc(player, force);
     }
     #endregion
 
     #region Shove RPCs
     /// <summary>
-    /// This gets called by the server to tell the player to receive the RPC
+    /// Runs on the server: tells the shoved player's owner to apply the push
     /// </summary>
-    /// <param name="playerID"></param>
+    /// <param name="target"></param>
     /// <param name="force"></param>
+    // Why: default requireOwnership, so only the owner of this ShoveComponent (the player who
+    // shoves) can send it. The force is capped at shoveForce, the most a real shove reaches,
+    // so a modified client cannot launch other players across the map.
     [ServerRpc]
-    private void SendShoveRPC(PlayerID playerID, Vector3 force)
+    private void RequestShove_ServerRpc(PlayerBody target, Vector3 force)
     {
-        ReceiveShoveRPC(playerID, force);
+        if (target == null || target.gameObject == gameObject || !target.OwnerPlayerID.HasValue) return;
+        if (!target.TryGetComponent(out ShoveComponent targetShove)) return;
+
+        targetShove.ReceiveShoveRPC(target.OwnerPlayerID.Value, Vector3.ClampMagnitude(force, shoveForce));
     }
 
     /// <summary>
