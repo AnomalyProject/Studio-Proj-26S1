@@ -3,6 +3,8 @@ using UnityEngine;
 public class AttackState : BaseState
 {
     private Transform target;
+    // Why: the attacked player's own PlayerBody, for chalk checks.
+    private PlayerBody targetPlayer;
     private bool hasHitTarget;
     private bool shouldAttack;
 
@@ -15,7 +17,8 @@ public class AttackState : BaseState
         base.Enter();
 
         target = brain.TargetPos;
-        
+        targetPlayer = target != null ? target.GetComponent<PlayerBody>() : null;
+
         if (body.IsAttackCooldown)
         {
             brain.ChangeState(EnemyBrain.StateID.Chase, target);
@@ -42,8 +45,9 @@ public class AttackState : BaseState
     public override void Update()
     {
         if (target == null) return;
-        
-        body.RotateTowards(target.position);
+
+        // Why: don't track a chalked player. RotateTowards no longer checks this itself.
+        if (targetPlayer == null || !targetPlayer.Invis.IsInvis) body.RotateTowards(target.position);
 
         if (shouldAttack)
         {
@@ -94,7 +98,10 @@ public class AttackState : BaseState
     private void Outcome()
     {
         shouldAttack = false;
-        bool playerInvis = body.CachedPlayer != null && body.CachedPlayer.Invis.IsInvis;
+        // Why: check chalk on the attacked player. CachedPlayer is already null here once
+        // chalk is used (LostTimer clears it), or it can be another player, so the old check
+        // never fired and the Stalker went back to Chase.
+        bool playerInvis = targetPlayer != null && targetPlayer.Invis.IsInvis;
 
         if (playerInvis || hasHitTarget)
         {

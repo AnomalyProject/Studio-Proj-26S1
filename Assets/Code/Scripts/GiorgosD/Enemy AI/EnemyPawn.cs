@@ -31,11 +31,19 @@ public class EnemyPawn : NetworkBehaviour
     private PlayerBody cachedPlayer;
 
     public PlayerBody CachedPlayer => cachedPlayer;
-    
+
+    // Why: states ask "who do I see right now" here instead of reading CachedPlayer,
+    // which can be null or a different player than the one being chased.
+    public PlayerBody VisiblePlayer =>
+        hasPlayer && cachedPlayer != null && !cachedPlayer.Invis.IsInvis ? cachedPlayer : null;
+
     [Header("Lost Player Timer")]
     [SerializeField, Tooltip("How much time does it take for the ai to lose you and enter investigate after the olayer moves out of sight.")]private float timeToLost = 2.0f;
     private bool hasPlayer = false;
     private float timer;
+
+    // Why: ChaseState uses the same lost-sight time for its own timer.
+    public float TimeToLost => timeToLost;
     
     // Aggression will be revised later.
     [Header("Aggression Settings")]
@@ -117,11 +125,8 @@ public class EnemyPawn : NetworkBehaviour
     {
         if (!isServer) return;
 
-        if (cachedPlayer != null && cachedPlayer.Invis.IsInvis)
-        {
-            LostTimer();
-        }
-        
+        // Why: no LostTimer() call here. Sight/LostTimer already run every frame in Update,
+        // and ChaseState checks chalk on its own target.
         if (forcePath || Vector3.Distance(agent.destination, target) > 0.9f) agent.SetDestination(target);
     }
 
@@ -376,7 +381,9 @@ public class EnemyPawn : NetworkBehaviour
     /// <returns></returns>
     public void RotateTowards(Vector3 targetPos)
     {
-        if (!isServer || cachedPlayer != null && cachedPlayer.Invis.IsInvis) return;
+        // Why: the chalk check moved to AttackState, on the attacked player.
+        // CachedPlayer here could be null or another player.
+        if (!isServer) return;
 
         Vector3 direction = (targetPos - transform.position);
         direction.y = 0;
@@ -416,10 +423,11 @@ public class EnemyPawn : NetworkBehaviour
 
         if (cachedPlayer.Invis.IsInvis)
         {
+            // Why: no StopAll() here. ChaseState handles chalk itself, and StopAll() wiped
+            // the path the next state had just set (and the unstuck routine).
             hasPlayer = false;
             cachedPlayer = null;
             timer = 0f;
-            StopAll();
             InvokeOnLost();
             return;
         }
@@ -516,7 +524,8 @@ public class EnemyPawn : NetworkBehaviour
     /// </summary>
     /// <param name="target"></param>
     /// <returns></returns>
-    private bool IsTargetVisible(Transform target)
+    // Why: public so ChaseState can check sight on its own target.
+    public bool IsTargetVisible(Transform target)
     {
         Vector3 targetDestination = target.position;
         if (target.TryGetComponent<Collider>(out Collider col))

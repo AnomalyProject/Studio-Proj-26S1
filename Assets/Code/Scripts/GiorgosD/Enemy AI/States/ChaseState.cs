@@ -3,6 +3,9 @@ using UnityEngine;
 public class ChaseState : BaseState
 {
     private Transform target;
+    // Why: the chased player's own PlayerBody; CachedPlayer may be null or another player.
+    private PlayerBody targetPlayer;
+    private float lostSightTimer;
 
     public ChaseState(EnemyBrain brain, EnemyPawn body, EnemySounds sound) : base(brain, body, sound)
     {
@@ -17,7 +20,12 @@ public class ChaseState : BaseState
         
         body.SetMoveSpeed(true);
         body.anim.SetBool("IsRun", true);
-        
+
+        // Why: resolve the target once per chase and start the lost-sight timer at zero.
+        target = brain.TargetPos;
+        targetPlayer = target != null ? target.GetComponent<PlayerBody>() : null;
+        lostSightTimer = 0f;
+
         body.OnLostPlayer.AddListener(LostPlayer);
     }
 
@@ -35,7 +43,26 @@ public class ChaseState : BaseState
             brain.ChangeState(EnemyBrain.StateID.Idle);
             return;
         }
-        
+
+        // Why: chalk ends the chase even when CachedPlayer is null. Investigate then
+        // walks to the spot where the player vanished.
+        if (targetPlayer != null && targetPlayer.Invis.IsInvis)
+        {
+            brain.ChangeState(EnemyBrain.StateID.Investigate, target);
+            return;
+        }
+
+        // Why: own lost-sight timer. The pawn's lost event fires only while CachedPlayer
+        // is set, so a chase that began without a sighting never ended.
+        if (body.IsTargetVisible(target)) lostSightTimer = 0f;
+        else lostSightTimer += Time.deltaTime;
+
+        if (lostSightTimer >= body.TimeToLost)
+        {
+            brain.ChangeState(EnemyBrain.StateID.Investigate, target);
+            return;
+        }
+
         if (!body.IsTargetReachable(target.position))
         {
             brain.ChangeState(EnemyBrain.StateID.Investigate, target);

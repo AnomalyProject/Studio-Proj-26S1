@@ -3,7 +3,6 @@ using UnityEngine;
 public class InvestigateState : BaseState
 {
     private Vector3 lastKnownPos;
-    private Transform target;
 
     public InvestigateState(EnemyBrain brain, EnemyPawn body, EnemySounds sound) : base(brain, body, sound)
     {
@@ -28,12 +27,13 @@ public class InvestigateState : BaseState
     {
         if (body.agent.pathPending) return;
 
-        target = brain.TargetPos;
-
-        // If the player is close enough, switch to chase state because sometimes when it reaches the player it goes idle.
-        if (Vector3.Distance(body.transform.position, target.position) < 3.0f && target.CompareTag("Player"))
+        // Why: chase only a player the pawn sees right now (visible, reachable, no chalk).
+        // The old 3 m check also chased players heard through walls or hidden by chalk.
+        // This still covers its purpose: a player it reaches and sees is chased, not left in Idle.
+        PlayerBody seen = body.VisiblePlayer;
+        if (seen != null)
         {
-            brain.ChangeState(EnemyBrain.StateID.Chase, target);
+            brain.ChangeState(EnemyBrain.StateID.Chase, seen.transform);
             return;
         }
 
