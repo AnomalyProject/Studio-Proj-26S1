@@ -65,6 +65,10 @@ public class ChaseState : BaseState
 
         if (!body.IsTargetReachable(target.position))
         {
+            // Why: the target is near but cut off (cell door, furniture island). Pause sightings
+            // so Chase and Investigate can't swap every frame; Investigate's partial path stops
+            // at the closest reachable point.
+            body.StartUnreachableCooldown();
             brain.ChangeState(EnemyBrain.StateID.Investigate, target);
             return;
         }

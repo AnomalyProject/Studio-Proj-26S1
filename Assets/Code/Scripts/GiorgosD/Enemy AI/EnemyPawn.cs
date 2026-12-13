@@ -34,8 +34,11 @@ public class EnemyPawn : NetworkBehaviour
 
     // Why: states ask "who do I see right now" here instead of reading CachedPlayer,
     // which can be null or a different player than the one being chased.
+    // It is also null during the unreachable cooldown: InvestigateState polls this
+    // instead of listening to the spotted event, and the cooldown must cover it too.
     public PlayerBody VisiblePlayer =>
-        hasPlayer && cachedPlayer != null && !cachedPlayer.Invis.IsInvis ? cachedPlayer : null;
+        hasPlayer && cachedPlayer != null && !cachedPlayer.Invis.IsInvis && Time.time >= spotCooldownEnd
+            ? cachedPlayer : null;
 
     [Header("Lost Player Timer")]
     [SerializeField, Tooltip("How much time does it take for the ai to lose you and enter investigate after the olayer moves out of sight.")]private float timeToLost = 2.0f;
@@ -44,7 +47,13 @@ public class EnemyPawn : NetworkBehaviour
 
     // Why: ChaseState uses the same lost-sight time for its own timer.
     public float TimeToLost => timeToLost;
-    
+
+    [Header("Unreachable Target")]
+    [SerializeField, Tooltip("Seconds to ignore sightings after a chase stops because the target is unreachable.")]
+    private float unreachableCooldown = 1.5f;
+    // Why: Time.time until which sightings are not reported (see StartUnreachableCooldown).
+    private float spotCooldownEnd;
+
     // Aggression will be revised later.
     [Header("Aggression Settings")]
     [SerializeField, Tooltip("Controls how much each aggression level increases the run speed")] private float runMultiplier;
@@ -460,6 +469,16 @@ public class EnemyPawn : NetworkBehaviour
 
         return path.status == NavMeshPathStatus.PathComplete;
     }
+
+    /// <summary>
+    /// Ignores sightings for unreachableCooldown seconds.
+    /// </summary>
+    // Why: called by ChaseState when the target is cut off, so the spotted event can't pull
+    // the Stalker straight back into Chase while reachability flickers.
+    public void StartUnreachableCooldown()
+    {
+        spotCooldownEnd = Time.time + unreachableCooldown;
+    }
     #endregion
     
     #region Sight
@@ -476,28 +495,14 @@ public class EnemyPawn : NetworkBehaviour
             {
                 hasPlayer = true;
                 timer = 0f;
-                InvokeSpotted(cachedPlayer);
+                ReportSpotted(cachedPlayer);
                 return;
             }
-            
-            Vector3 targetDestination = cachedPlayer.transform.position;
-            if (cachedPlayer.TryGetComponent<Collider>(out Collider col) && !cachedPlayer.Invis.IsInvis)
-            {
-                targetDestination = col.bounds.center;
-            }
 
-            float distanceToTarget = Vector3.Distance(eyePos.position, targetDestination);
-            if (distanceToTarget <= autoDetectRange && !cachedPlayer.Invis.IsInvis)
-            {
-                if (!Physics.Raycast(eyePos.position, (targetDestination - eyePos.position).normalized, distanceToTarget, obstacleLayer))
-                {
-                    hasPlayer = true;
-                    timer = 0f;
-                    InvokeSpotted(cachedPlayer);
-                    return;
-                }
-            }
-            
+            // Why: no close-range check here any more (autodetect distance + raycast, without
+            // reachability). IsTargetVisible above already covers autodetect, so that copy only
+            // added sightings of unreachable players, e.g. behind cell bars, and pulled the
+            // Stalker back into Chase every frame. With hasPlayer false, LostTimer drops them.
             hasPlayer = false;
             return;
         }
@@ -513,8 +518,8 @@ public class EnemyPawn : NetworkBehaviour
                 cachedPlayer = player;
                 hasPlayer = true;
                 timer = 0f;
-                InvokeSpotted(cachedPlayer);
-                break; 
+                ReportSpotted(cachedPlayer);
+                break;
             }
         }
     }
@@ -632,6 +637,17 @@ public class EnemyPawn : NetworkBehaviour
     #endregion
     
     #region Event Helpers
+    /// <summary>
+    /// Raises the spotted event, unless the unreachable cooldown is running.
+    /// </summary>
+    // Why: the one place that raises "spotted", so the cooldown covers every listening state.
+    private void ReportSpotted(PlayerBody player)
+    {
+        if (Time.time < spotCooldownEnd) return;
+
+        InvokeSpotted(player);
+    }
+
     /// <summary>
     /// Invokes Spotted Helper
     /// </summary>

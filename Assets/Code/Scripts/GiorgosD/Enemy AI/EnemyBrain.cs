@@ -111,7 +111,12 @@ public class EnemyBrain : NetworkBehaviour, IAlertable
         currentState.Enter();
         OnStateChanged?.Invoke(currentState);
 
+        // Why: this log, with its stack trace, ran on every state change and filled Player.log
+        // in release builds, at a CPU cost when states swap fast. The Editor and Development
+        // Builds keep it for debugging.
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
         Debug.Log($"State changed to {newStateID}");
+#endif
     }
 
     private void Update()
