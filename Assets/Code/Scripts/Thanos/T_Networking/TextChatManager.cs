@@ -10,8 +10,6 @@ public class TextChatManager : NetworkBehaviour
 
     public static Dictionary<ulong, string> PlayerNames = new Dictionary<ulong, string>();
 
-    public static bool IsDevConsoleUnlocked { get; private set; } = false;
-
     private HashSet<string> mutedPlayers = new HashSet<string>();
     private bool muteAll = false;
 
@@ -287,15 +285,12 @@ public class TextChatManager : NetworkBehaviour
         }
     }
 
-    [ObserversRpc (runLocally: true)]
-    public void EnableCheats()
+    // Why: the dev console's log alerts (icons and sounds) start hidden in Awake. The chat command
+    // /iamadeveloper showed them on every machine through an RPC. It is gone; the local player's
+    // console key now calls this, and only the Editor and Development Builds have the console.
+    public void ShowConsoleNotifications()
     {
-        // christina: the RPC exists in every build so a modified game
-        // could still send it. A release build never unlocks the console.
-        if (!Debug.isDebugBuild) return;
-        
+        if (!Debug.isDebugBuild || notificationsManager == null) return;
         notificationsManager.SetActive(true);
-        IsDevConsoleUnlocked = true;
-        
     }
 }

@@ -5,8 +5,15 @@ public class GlobalInputCallbacks : IA_Global.IGlobalActions
 {
     void IA_Global.IGlobalActions.OnToggleDev(InputAction.CallbackContext ctx)
     {
-        if (!UnityEngine.Debug.isDebugBuild || !TextChatManager.IsDevConsoleUnlocked) return;
-        if (ctx.started) ToggleContext(InputContext.DevConsole);
+        // Why: the dev console exists only in the Editor and Development Builds (C4). The chat command
+        // /iamadeveloper that unlocked it is gone, so there the key opens it directly.
+        if (!UnityEngine.Debug.isDebugBuild || !ctx.started) return;
+        // Why: test scenes without the Console prefab have no console; the input context would switch to an invisible one.
+        if (DevConsole.instance == null) return;
+
+        // Why: the console's log alerts start hidden; /iamadeveloper used to show them.
+        if (TextChatManager.Instance != null) TextChatManager.Instance.ShowConsoleNotifications();
+        ToggleContext(InputContext.DevConsole);
     }
 
     void IA_Global.IGlobalActions.OnToggleUI(InputAction.CallbackContext ctx)
