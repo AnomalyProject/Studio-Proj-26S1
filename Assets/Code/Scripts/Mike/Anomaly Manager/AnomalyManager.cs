@@ -51,6 +51,10 @@ public class AnomalyManager : NetworkBehaviour
     // Holds state received (via RPC) whose target scene hasn't finished loading locally yet. 
     private MapStateData? pendingData;
 
+    // Why: one cleanup pass at a time. An unload that lands while a pass is running
+    // is cleaned on the next transition.
+    private AsyncOperation unloadAssetsOperation;
+
     public RoomState CurrentState => currentMapState.roomState;
     public bool HasAnomaly => currentMapState.roomState == RoomState.AnomalyRoom;
     public MapOrientor MapOrientor => mapOrientor;
@@ -61,12 +65,17 @@ public class AnomalyManager : NetworkBehaviour
         mapOrientor = GetComponent<MapOrientor>();
         OnMapChanged += mapOrientor.OrientMap;
         GameMap.OnMapLoaded += HandleMapLoaded;
+        // Why: unloading an additive scene frees its objects but not its textures, meshes and
+        // lightmaps. sceneUnloaded fires on the host and on every client, so all machines clean up.
+        SceneManager.sceneUnloaded += HandleSceneUnloaded;
     }
 
     protected override void OnDestroy()
     {
         base.OnDestroy();
         GameMap.OnMapLoaded -= HandleMapLoaded;
+        // Why: static event; without this a destroyed manager stays subscribed.
+        SceneManager.sceneUnloaded -= HandleSceneUnloaded;
     }
 
     #region Authority Methods
@@ -321,6 +330,12 @@ public class AnomalyManager : NetworkBehaviour
             pendingData = null;
             ApplyVisuals(state);
         }
+    }
+
+    private void HandleSceneUnloaded(Scene scene)
+    {
+        if (unloadAssetsOperation != null && !unloadAssetsOperation.isDone) return;
+        unloadAssetsOperation = Resources.UnloadUnusedAssets();
     }
     #endregion
 }
