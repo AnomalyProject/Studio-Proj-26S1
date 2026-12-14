@@ -25,31 +25,49 @@ public class PolaroidGadget : PlayerItem, IInteractable<PlayerBody>
     [SerializeField] private Camera previewCamera;
     [SerializeField] private Light flash;
     [SerializeField, Min(.1f)] private float flashLifetime = .2f;
+    // Why: the viewfinder does not need a render every frame. 15 renders per second look
+    // smooth and cost about a quarter of one render per frame at 60 FPS.
+    [SerializeField, Min(1f)] private float previewFps = 15f;
     [SerializeField] private UnityEvent OnPictureTaken;
     #endregion
 
     SyncVar<int> remainingCharges = new SyncVar<int>(-1, ownerAuth: false);
     private RenderTexture _renderTexture;
     private float currentCooldown;
+    // Why: unscaled time of the next allowed preview render.
+    private float nextPreviewRenderTime;
 
     #region Unity Lifecycle
     private void OnEnable()
     {
-        _renderTexture = new RenderTexture(textureSize.x, textureSize.y, 8);
-        previewCamera.targetTexture = _renderTexture;
-        previewCamera.enabled = true;
-        previewDisplay.texture = _renderTexture;
+        // Why: no RenderTexture or camera unless UpdatePreview allows it. Remote copies of this
+        // item stay active (PurrNet does not sync SetActive), so OnEnable also runs on every
+        // other machine, and there UpdatePreview keeps the camera off.
         flash.enabled = false;
+        // Why: queue the first preview render in the frame the owner equips the item, so the
+        // viewfinder does not wait for the next Update. The timer goes back to 0 afterwards, so
+        // the next Update queues a render as well, in case this runs after this frame's render.
+        nextPreviewRenderTime = 0f;
+        UpdatePreview();
+        nextPreviewRenderTime = 0f;
     }
     private void OnDisable()
     {
         previewCamera.targetTexture = null;
-        _renderTexture.Release();
-        Destroy(_renderTexture);
+        // Why: the texture exists only on the owner, and only after the first preview frame.
+        if (_renderTexture != null)
+        {
+            _renderTexture.Release();
+            Destroy(_renderTexture);
+            _renderTexture = null;
+        }
         CancelInvoke(nameof(CloseFlash));
     }
     private void Update()
     {
+        // Why: decides every frame whether the preview camera renders (owner only, previewFps).
+        UpdatePreview();
+
         if (currentCooldown <= 0) return;
         currentCooldown -= Time.deltaTime;
     }
@@ -126,11 +144,33 @@ public class PolaroidGadget : PlayerItem, IInteractable<PlayerBody>
 
         bool enoughCharges = value > 0;
         previewDisplay.enabled = enoughCharges;
-        previewCamera.enabled = enoughCharges;
+        // Why: no camera toggle here. UpdatePreview decides every frame whether the camera renders.
         chargeDisplay.enabled = enoughCharges;
+    }
+    // Why: only the owner renders the preview, previewFps times per second. The camera is
+    // enabled for single frames; the RenderTexture keeps the last image in between.
+    private void UpdatePreview()
+    {
+        previewCamera.enabled = false;
+        if (!isOwner || remainingCharges.value <= 0 || Time.unscaledTime < nextPreviewRenderTime) return;
+
+        if (_renderTexture == null)
+        {
+            // Why: 24-bit depth. The old value 8 is not a documented depth size (0, 16, 24, 32),
+            // and a camera that draws the scene needs a depth buffer.
+            _renderTexture = new RenderTexture(textureSize.x, textureSize.y, 24);
+            previewCamera.targetTexture = _renderTexture;
+            previewDisplay.texture = _renderTexture;
+        }
+
+        previewCamera.enabled = true;
+        nextPreviewRenderTime = Time.unscaledTime + 1f / previewFps;
     }
     private async Task<Texture2D> ReadSnapshotAsync()
     {
+        // Why: the texture is created on the first preview frame; before that there is no image.
+        if (_renderTexture == null) return null;
+
         var tcs = new TaskCompletionSource<Texture2D>();
 
         AsyncGPUReadback.Request(_renderTexture, 0, TextureFormat.RGB24, request =>
