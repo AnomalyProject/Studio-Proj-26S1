@@ -164,6 +164,9 @@ public class StalkerGlitchController : MonoBehaviour
         glitchMaterial.SetFloat("_GlitchStrength", Mathf.Lerp(0f, maxGlitchStrength, currentIntensity));
         glitchMaterial.SetFloat("_ScanLinesTransparency", Mathf.Lerp(1f, minScanLinesTransparency, currentIntensity));
         glitchMaterial.SetFloat("_GlitchAmplitude", targetAmplitude);
+        // Why: GlitchFullScreenFeature skips the full-screen pass while this is 0. Abs, because the
+        // amplitude curve starts slightly below 0 and any non-zero amplitude still moves the image.
+        GlitchFullScreenFeature.Intensity = Mathf.Max(currentIntensity, Mathf.Abs(targetAmplitude));
     }
 
     private void UpdateAudio()
