@@ -12,4 +12,12 @@
 	// Why: with steam_appid.txt next to the exe, RestartAppIfNecessary always returns false,
 	// so the game would not relaunch through Steam. Keep it out of what players download.
 	"FileExclusion" "steam_appid.txt"
+	// Why: Burst writes Anomalift_BurstDebugInformation_DoNotShip next to the exe.
+	// It holds debug symbols for crash analysis and must never reach players.
+	"FileExclusion" "*_DoNotShip*"
+	// Why: IL2CPP (STM-M6) adds *_BackUpThisFolder_ButDontShipItWithYourGame with
+	// generated C++ and symbols; exclude it before the backend switch.
+	"FileExclusion" "*_BackUpThisFolder_ButDontShipItWithYourGame*"
+	// Why: symbol files help reverse engineering and only add download size.
+	"FileExclusion" "*.pdb"
 }
