@@ -88,6 +88,9 @@ public class EnemyPawn : NetworkBehaviour
     // Why: true while StartUnStuck has the body hidden. If a state change kills the routine
     // before ToggleShadow(true), StopAll uses it to show the body again.
     private bool isHiddenByUnstuck;
+
+    // Why: UnStuck uses it to snap observers to the new spot right after a server-side Warp.
+    private NetworkTransform networkTransform;
     #endregion
     
     #region Events
@@ -103,11 +106,27 @@ public class EnemyPawn : NetworkBehaviour
     {
         anim = GetComponentInChildren<NetworkAnimator>();
         agent = GetComponent<NavMeshAgent>();
+        // Why: on the Enemy root, next to the agent.
+        networkTransform = GetComponent<NetworkTransform>();
         brain = GetComponent<EnemyBrain>();
         path = new();
         sightAngleNormal = sightAngle;
         attackTimerReset = attackTimer;
         stuckTimerReset = stuckTimer;
+    }
+
+    // Why: clients only show the position the server sends through the NetworkTransform.
+    // An enabled agent there pulls that position onto the client's own navmesh, so after an
+    // unstuck Warp to another room or floor the client's copy can stay somewhere else.
+    // On the host OnSpawned runs twice, the second time with asServer == false, and isServer
+    // keeps the host's agent on then; asServer covers the server call on its own.
+    protected override void OnSpawned(bool asServer)
+    {
+        base.OnSpawned(asServer);
+
+        if (asServer || isServer) return;
+
+        if (agent != null) agent.enabled = false;
     }
     
     private void Update()
@@ -328,6 +347,9 @@ public class EnemyPawn : NetworkBehaviour
         if (agent.hasPath) agent.ResetPath();
         
         agent.Warp(destPos);
+        // Why: snap observers to the new spot (TargetRpc teleport, no interpolation) instead of
+        // sliding the client copy, and its collider, through walls or floors from the old one.
+        if (networkTransform != null) networkTransform.ForceSync();
         lastTrackedPos = destPos;
         stuckTimer = stuckTimerReset;
     }
