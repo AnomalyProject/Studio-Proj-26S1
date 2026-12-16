@@ -62,6 +62,16 @@ public class SettingsManager : MonoBehaviour
     private int resolutionValue, qualityValue;
     private bool vSync, fullscreen;
 
+    // Why: dropdown indices must always point into the same array. Screen.resolutions can change
+    // at runtime (monitor or driver change), so it is read once per initialization.
+    private Resolution[] availableResolutions = Array.Empty<Resolution>();
+
+    // Why: save the mode itself, not an index, so the setting survives a different display.
+    private const string ResolutionWidthKey = "Resolution Width";
+    private const string ResolutionHeightKey = "Resolution Height";
+    private const string ResolutionRefreshKey = "Resolution Refresh Rate";
+    private const string LegacyResolutionIndexKey = "Resolution";
+
     //------------------------------------------------------------//
 
     private void Awake()
@@ -115,13 +125,25 @@ public class SettingsManager : MonoBehaviour
     #region Initializations
     public void InitializeSettings()
     {
-        InitializeCategories();
-        InitializeAudio();
-        InitializeGraphics();
-        InitializeControls();
-        InitializeAccessibility();
+        // Why: steps ran in sequence, so one exception (e.g. a stale resolution index) skipped every
+        // later step and quality, vSync, fullscreen, controls and accessibility were never applied.
+        RunInitStep(InitializeCategories);
+        RunInitStep(InitializeAudio);
+        RunInitStep(InitializeResolution);
+        RunInitStep(InitializeQuality);
+        RunInitStep(InitializeVSync);
+        RunInitStep(InitializeFullscreen);
+        RunInitStep(InitializeControls);
+        RunInitStep(InitializeAccessibility);
 
         Initialized = true;
+    }
+
+    // Why: log the failure with its stack trace but keep going, so one bad setting can't block the rest.
+    private void RunInitStep(Action step)
+    {
+        try { step(); }
+        catch (Exception e) { Debug.LogException(e, this); }
     }
 
     void InitializeCategories()
@@ -150,64 +172,89 @@ public class SettingsManager : MonoBehaviour
         UIVolumeSlider.value = UIVolume;
     }
 
-    void InitializeGraphics()
+    void InitializeResolution()
     {
-        // Initialize Resolutions
+        availableResolutions = Screen.resolutions;
+
+        List<string> options = new List<string>(availableResolutions.Length);
+        foreach (Resolution r in availableResolutions)
+            options.Add($"{r.width} x {r.height} @ {r.refreshRateRatio.value:F0}Hz");
+
         resolutionDropdown.ClearOptions();
+        resolutionDropdown.AddOptions(options);
+        if (availableResolutions.Length == 0) return;
 
-        List<string> options = new List<string>();
+        // Why: an index saved on another monitor can be out of range here. Read the saved mode
+        // and pick the closest supported mode. Drop the old index key.
+        // Why: with no saved mode yet (first launch after this change), keep the size the game runs at.
+        // Unity restores it from the last session, while Screen.currentResolution is the desktop size
+        // in windowed and Fullscreen Window mode and would undo a smaller or windowed choice.
+        int width = PlayerPrefs.GetInt(ResolutionWidthKey, Screen.width);
+        int height = PlayerPrefs.GetInt(ResolutionHeightKey, Screen.height);
+        double refresh = PlayerPrefs.GetFloat(ResolutionRefreshKey, (float)Screen.currentResolution.refreshRateRatio.value);
+        PlayerPrefs.DeleteKey(LegacyResolutionIndexKey);
 
-        int currentResolutionIndex = 0;
+        int index = FindClosestResolutionIndex(width, height, refresh);
+        resolutionDropdown.SetValueWithoutNotify(index);
+        resolutionDropdown.RefreshShownValue();
+        OnResolutionChanged(index);
+    }
 
-        // Get all supported resolutions
-        for (int i = 0; i < Screen.resolutions.Length; i++)
+    // Why: size difference dominates; refresh rate only breaks ties between modes of the same size.
+    private int FindClosestResolutionIndex(int width, int height, double refreshRate)
+    {
+        int bestIndex = availableResolutions.Length - 1;
+        double bestScore = double.MaxValue;
+
+        for (int i = 0; i < availableResolutions.Length; i++)
         {
-            string option =
-                $"{Screen.resolutions[i].width} x {Screen.resolutions[i].height} @ {Screen.resolutions[i].refreshRateRatio.value:F0}Hz";
+            Resolution r = availableResolutions[i];
 
-            options.Add(option);
+            // Why: a refresh rate can come back as 0/0 (NaN), as in the Editor outside Play mode. A NaN
+            // score never wins, so the last mode would always be picked; such a rate is left out of the score.
+            double rateDifference = Math.Abs(r.refreshRateRatio.value - refreshRate);
+            if (double.IsNaN(rateDifference) || double.IsInfinity(rateDifference)) rateDifference = 0;
 
-            // Match current screen resolution
-            if (Screen.resolutions[i].width == Screen.currentResolution.width &&
-                Screen.resolutions[i].height == Screen.currentResolution.height)
+            double score = Math.Abs(r.width - width) + Math.Abs(r.height - height) + rateDifference / 1000.0;
+
+            if (score < bestScore)
             {
-                currentResolutionIndex = i;
+                bestScore = score;
+                bestIndex = i;
             }
         }
 
-        // add all supported resolutions as options on the dropdown
-        resolutionDropdown.AddOptions(options);
+        return bestIndex;
+    }
 
-        if (PlayerPrefs.HasKey("Resolution")) currentResolutionIndex = PlayerPrefs.GetInt("Resolution"); // apply the last resolution if previously changed
-
-        resolutionDropdown.value = currentResolutionIndex;
-        resolutionDropdown.RefreshShownValue();
-
-        resolutionValue = currentResolutionIndex;
-        OnResolutionChanged(resolutionValue);
-
-        if (PlayerPrefs.HasKey("Quality")) qualityValue = PlayerPrefs.GetInt("Quality");
-        else qualityValue = qualityDropdown.value;
+    void InitializeQuality()
+    {
+        // Why: a saved quality index can also be out of range if quality levels change between versions.
+        int saved = PlayerPrefs.GetInt("Quality", qualityDropdown.value);
+        qualityValue = Mathf.Clamp(saved, 0, QualitySettings.names.Length - 1);
         qualityDropdown.value = qualityValue;
         qualityDropdown.RefreshShownValue();
 
         OnQualityChanged(qualityValue);
+    }
 
-        // Initialize V-Sync
-        if (PlayerPrefs.HasKey("V-Sync")) vSync = bool.Parse(PlayerPrefs.GetString("V-Sync"));
-        //else vSync = false; // Off by default
-
+    void InitializeVSync()
+    {
+        vSync = GetBoolPref("V-Sync", false);
         vSyncToggle.isOn = vSync;
         ToggleVSync(vSync);
+    }
 
-
-        // Initialize FullScreen
-        if (PlayerPrefs.HasKey("Fullscreen")) fullscreen = bool.Parse(PlayerPrefs.GetString("Fullscreen"));
-        else fullscreen = true;
-
+    void InitializeFullscreen()
+    {
+        fullscreen = GetBoolPref("Fullscreen", true);
         fullscreenToggle.isOn = fullscreen;
         ToggleFullscreen(fullscreen);
     }
+
+    // Why: bool.Parse throws on a missing or corrupt value; TryParse falls back to the default.
+    private static bool GetBoolPref(string key, bool defaultValue) =>
+        bool.TryParse(PlayerPrefs.GetString(key, defaultValue.ToString()), out bool value) ? value : defaultValue;
 
     void InitializeControls()
     {
@@ -393,11 +440,18 @@ public class SettingsManager : MonoBehaviour
     // Graphics
     public void OnResolutionChanged(int value)
     {
-        resolutionValue = value;
-        Resolution selectedResolution = Screen.resolutions[value];
+        if (availableResolutions.Length == 0) return;
+
+        // Why: the dropdown can still pass a stale index; clamp instead of throwing IndexOutOfRangeException.
+        resolutionValue = Mathf.Clamp(value, 0, availableResolutions.Length - 1);
+        Resolution selectedResolution = availableResolutions[resolutionValue];
         Debug.Log($"[SettingsManager] Resolution changed to {selectedResolution.width}x{selectedResolution.height}");
         Screen.SetResolution(selectedResolution.width, selectedResolution.height, Screen.fullScreenMode, selectedResolution.refreshRateRatio);
-        PlayerPrefs.SetInt("Resolution", resolutionValue);
+
+        // Why: save the mode, not the index, so the choice survives a monitor or driver change.
+        PlayerPrefs.SetInt(ResolutionWidthKey, selectedResolution.width);
+        PlayerPrefs.SetInt(ResolutionHeightKey, selectedResolution.height);
+        PlayerPrefs.SetFloat(ResolutionRefreshKey, (float)selectedResolution.refreshRateRatio.value);
     }
 
     public void OnQualityChanged(int value)
