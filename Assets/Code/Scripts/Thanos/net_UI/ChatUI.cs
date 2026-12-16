@@ -32,6 +32,11 @@ public class ChatUI : MonoBehaviour
     [SerializeField] private float fadeDelay = 4f;
     [SerializeField] private float fadeSpeed = 2f;
 
+    [Header("History")]
+    // Why: tuning value. Older lines are dropped.
+    [SerializeField] private int maxHistoryLines = 50;
+    private readonly Queue<string> historyLines = new Queue<string>();
+
     [Header("Autocomplete")]
     private string[] availableCommands = new string[] { "/mute", "/unmute", "/whisper", "/clear" };
     private List<string> autocompleteMatches = new List<string>();
@@ -207,12 +212,9 @@ public class ChatUI : MonoBehaviour
         }
         else
         {
-            if (!SteamIdentity.TryGetLocalSteamID(out ulong localSteamID))
-            {
-                ReceiveMessage("<color=red>[System]</color>", "Steam is not available in this editor session.");
-                return;
-            }
-            TextChatManager.Instance.SendChatMessage(text, localSteamID);
+            // Why: the server takes the sender from RPCInfo now. No local SteamID is needed,
+            // so chat also works in editor and dev sessions without Steam.
+            TextChatManager.Instance.SendChatMessage(text);
         }
 
         RestoreAndClose();
@@ -360,6 +362,8 @@ public class ChatUI : MonoBehaviour
 
     private void ClearChat()
     {
+        // Why: the queue is the source of the history text, so clear it too.
+        historyLines.Clear();
         chatHistoryText.text = "";
         if (chatCanvasGroup != null)
         {
@@ -370,8 +374,14 @@ public class ChatUI : MonoBehaviour
 
     public void ReceiveMessage(string displayName, string message)
     {
-        string formattedMessage = $"<b>[{displayName}]:</b> {message}\n";
-        chatHistoryText.text += formattedMessage;
+        // Why: the history was one string that grew forever, and TMP parsed all of it again on
+        // every message. Keep only the last maxHistoryLines lines; each line keeps its "\n".
+        historyLines.Enqueue($"<b>[{displayName}]:</b> {message}\n");
+        while (historyLines.Count > Mathf.Max(1, maxHistoryLines))
+        {
+            historyLines.Dequeue();
+        }
+        chatHistoryText.text = string.Concat(historyLines);
 
         timeSinceLastMessage = 0f;
 
@@ -418,12 +428,8 @@ public class ChatUI : MonoBehaviour
 
     private void WhisperToPlayer(string targetName, string message)
     {
-        if (!SteamIdentity.TryGetLocalSteamID(out ulong localSteamID))
-        {
-            ReceiveMessage("<color=red>[System]</color>", "Steam is not available in this editor session.");
-            return;
-        }
-        TextChatManager.Instance.SendWhisper(targetName, message, localSteamID);
+        // Why: same as OnChatSubmit; the server knows who is sending.
+        TextChatManager.Instance.SendWhisper(targetName, message);
 
         //ReceiveMessage($"<color=purple>[Whisper to {targetName}]</color>", message);   <-- Debug
     }

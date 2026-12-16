@@ -6,8 +6,8 @@ public class RadialCallbacks : MonoBehaviour
 {
     public void SendTextMessage(string msg)
     {
-        if (!SteamIdentity.TryGetLocalSteamID(out ulong ownerSteamID)) return;
-        TextChatManager.Instance.SendChatMessage(msg, ownerSteamID);
+        // Why: the server takes the sender from RPCInfo, so no local SteamID is needed.
+        TextChatManager.Instance.SendChatMessage(msg);
     }
 
     [ObserversRpc] public static void PlaySoundFromPlayer_Observers(AudioClip clip) => PlayerBody.localPlayerBody.AudioSource.PlayOneShot(clip);

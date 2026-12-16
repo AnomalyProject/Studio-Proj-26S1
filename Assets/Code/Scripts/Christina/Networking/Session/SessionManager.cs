@@ -382,6 +382,17 @@ public class SessionManager : NetworkBehaviour, IPlayerEvents
     }
 
     /// <summary>
+    /// Given a PurrNet PlayerID, returns the Steam ID the session registered for it. Server only.
+    /// </summary>
+    // Why: ServerRpcs must identify the sender from RPCInfo.sender, never from a SteamID the
+    // client sends. On the server the registry maps each connected PlayerID to its SteamID.
+    public bool TryGetSteamIDForPlayer(PlayerID playerID, out ulong steamID)
+    {
+        steamID = 0;
+        return registry != null && registry.TryGetSteamID(playerID, out steamID);
+    }
+
+    /// <summary>
     /// Returns true when the elevator is allowed to start its closing sequence:
     /// session is live, game is in Lobby, elevator is Open, and every player
     /// inside the elevator is ready.
