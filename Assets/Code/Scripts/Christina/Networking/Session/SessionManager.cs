@@ -612,11 +612,51 @@ public class SessionManager : NetworkBehaviour, IPlayerEvents
     }
 
     /// <summary>
+    /// Client-to-server RPC: the sender's AFK prompt ran out in the lobby. Removes only the
+    /// sender, only while the game is in the Lobby state, and never the host. The player is
+    /// not banned and can join again.
+    /// </summary>
+    [ServerRpc(requireOwnership: false)]
+    public void RequestAfkRemoval(RPCInfo info = default)
+    {
+        PlayerID sender = info.sender;
+
+        // Why: the team keeps the AFK kick for the lobby only. The client checks the state too,
+        // but the state may have changed while the request was on its way.
+        if (GameStateManager.Instance == null || GameStateManager.Instance.CurrentState != GameState.Lobby)
+        {
+            Debug.Log($"[SessionManager] AFK removal of PlayerID {sender} ignored: the game is not in the lobby.");
+            return;
+        }
+
+        if (IsPlayerHost(sender))
+        {
+            Debug.LogWarning($"[SessionManager] AFK removal of PlayerID {sender} ignored: the host is never removed.");
+            return;
+        }
+
+        SessionCommandResult result = TryLeaveSession(sender, "Removed for inactivity.");
+        if (!result.Success)
+        {
+            Debug.LogWarning($"[SessionManager] AFK removal of PlayerID {sender} failed: {result.Message}");
+            return;
+        }
+
+        // Why: the same exit as a vote kick, without the ban. The client goes back to the menu,
+        // and the server closes the connection even if the client does not leave by itself.
+        SendLocalPlayerKicked(sender, "You were removed from the lobby for inactivity.");
+        StartCoroutine(ForceDisconnectPlayerAfterKickNotice(sender));
+
+        Debug.Log($"[SessionManager] PlayerID {sender} removed from the lobby for inactivity.");
+    }
+
+    /// <summary>
     ///  Removes a player from the session if they are registered and broadcasts the leave result.
     /// </summary>
     /// <param name="sender"></param>
+    /// <param name="reason"></param>
     /// <returns></returns>
-    private SessionCommandResult TryLeaveSession(PlayerID sender)
+    private SessionCommandResult TryLeaveSession(PlayerID sender, string reason = "Player left voluntarily.")
     {
         if (!registry.TryGetSteamID(sender, out ulong steamID))
         {
@@ -627,7 +667,7 @@ public class SessionManager : NetworkBehaviour, IPlayerEvents
         SessionCommandResult result = playerCoordinator.TryLeaveSession(sender);
         if (!result.Success) return result;
 
-        BroadcastPlayerLeft(sender, steamID, "Player left voluntarily.");
+        BroadcastPlayerLeft(sender, steamID, reason);
         HandleKickVotePlayerLeft(steamID);
         return result;
     }

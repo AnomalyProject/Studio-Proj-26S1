@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
@@ -26,6 +27,7 @@ public class ReconnectUIController : MonoBehaviour
     private IAfk _afkService;
     private Coroutine _countdownRoutine;
     private Coroutine _toastRoutine;
+    private bool _afkPromptVisible;
 
     private void Update()
     {
@@ -47,12 +49,27 @@ public class ReconnectUIController : MonoBehaviour
 
         ResetUIState();
     }
+    // Why: the local avatar is replaced on every scene change. Drop the old handler and close a
+    // prompt it left open, otherwise it stays on screen with nobody left to close it.
     public void InjectAfkDependencies(IAfk afkService)
     {
-        _afkService = afkService;
+        ReleaseAfkDependencies(_afkService);
 
+        _afkService = afkService;
         _afkService.OnAfkDetected += HandleAfkDetected;
         _afkService.OnAfkCancelled += HandleAfkCancelled;
+    }
+
+    // Why: AfkHandler.OnDestroy calls this, e.g. when the player returns to the menu.
+    public void ReleaseAfkDependencies(IAfk afkService)
+    {
+        if (afkService == null || afkService != _afkService) return;
+
+        _afkService.OnAfkDetected -= HandleAfkDetected;
+        _afkService.OnAfkCancelled -= HandleAfkCancelled;
+        _afkService = null;
+
+        if (_afkPromptVisible) CloseAfkPrompt();
     }
     private void HandleConnectionLost()
     {
@@ -67,6 +84,7 @@ public class ReconnectUIController : MonoBehaviour
     {
         if (_countdownRoutine != null) StopCoroutine(_countdownRoutine);
 
+        _afkPromptVisible = false;
         overlayPanel.SetActive(false);
         RestoreGameplayInput();
 
@@ -79,24 +97,66 @@ public class ReconnectUIController : MonoBehaviour
         ResetUIState();
         RestoreGameplayInput();
     }
+    // Why: AFK is not a network problem, so "Connection Lost" was false. The team keeps the AFK
+    // kick for the lobby only: the prompt asks first, any input closes it (HandleAfkCancelled),
+    // and only when its countdown ends does the player leave the lobby (HandleAfkTimeout).
     private void HandleAfkDetected()
     {
-        ShowOverlay("Connection Lost", "Reconnecting");
+        // Why: no handler only happens with the Editor debug key on the host; 30 s is the default.
+        float warningSeconds = _afkService != null ? _afkService.WarningSeconds : 30f;
+
+        _afkPromptVisible = ShowOverlay("Are you still there?", "Press any key to stay.",
+            warningSeconds, "Leaving the lobby in ", HandleAfkTimeout);
         RestoreGameplayInput();
     }
 
     private void HandleAfkCancelled()
     {
-        if (_countdownRoutine != null) StopCoroutine(_countdownRoutine);
-
-        overlayPanel.SetActive(false);
+        // Why: only close the AFK prompt, never a real "Connection Lost" overlay.
+        if (!_afkPromptVisible) return;
+        CloseAfkPrompt();
 
         if (_toastRoutine != null) StopCoroutine(_toastRoutine);
         _toastRoutine = StartCoroutine(ShowToastRoutine("Welcome back!"));
     }
+
+    // Why: the server removes the player only in the lobby. If the player stays (for example,
+    // the match started meanwhile), the prompt just closes.
+    private void HandleAfkTimeout()
+    {
+        if (_afkService != null && _afkService.ConfirmAfkTimeout())
+        {
+            timerText.text = "Leaving the lobby...";
+            return;
+        }
+
+        CloseAfkPrompt();
+    }
+
+    private void CloseAfkPrompt()
+    {
+        _afkPromptVisible = false;
+
+        if (_countdownRoutine != null) StopCoroutine(_countdownRoutine);
+        _countdownRoutine = null;
+
+        overlayPanel.SetActive(false);
+        timerText.text = "";
+    }
+
     private void ShowOverlay(string header, string status)
     {
-        if (SceneManager.GetActiveScene().name == "MainMenu") return;
+        float timeoutSeconds = _networkService != null ? _networkService.ReconnectTimeoutSeconds : 30f;
+        ShowOverlay(header, status, timeoutSeconds, "Reconnect timeout: ", HandleTimeout);
+    }
+
+    // Why: the reconnect overlays and the AFK prompt share the panel but not the countdown. Each
+    // passes its own length, timer text and what happens at zero. Returns false in the main menu.
+    private bool ShowOverlay(string header, string status, float countdownSeconds, string timerPrefix, Action onTimeout)
+    {
+        if (SceneManager.GetActiveScene().name == "MainMenu") return false;
+
+        _afkPromptVisible = false;
 
         if (_toastRoutine != null) StopCoroutine(_toastRoutine);
         toastPanel.SetActive(false);
@@ -109,13 +169,13 @@ public class ReconnectUIController : MonoBehaviour
         LockReconnectInput();
 
         if (_countdownRoutine != null) StopCoroutine(_countdownRoutine);
-        _countdownRoutine = StartCoroutine(CountdownRoutine());
+        _countdownRoutine = StartCoroutine(CountdownRoutine(countdownSeconds, timerPrefix, onTimeout));
+        return true;
     }
 
-    private IEnumerator CountdownRoutine()
+    private IEnumerator CountdownRoutine(float countdownSeconds, string timerPrefix, Action onTimeout)
     {
-        float timeLeft = _networkService != null ? _networkService.ReconnectTimeoutSeconds : 30f;
-        timeLeft = Mathf.Max(1f, timeLeft);
+        float timeLeft = Mathf.Max(1f, countdownSeconds);
 
         float marqueeAge = 0f;
         float initialFill = 0.3f;
@@ -124,7 +184,8 @@ public class ReconnectUIController : MonoBehaviour
 
         while (timeLeft > 0)
         {
-            timerText.text = $"Reconnect timeout: 0:{Mathf.CeilToInt(timeLeft):D2}";
+            int secondsLeft = Mathf.CeilToInt(timeLeft);
+            timerText.text = $"{timerPrefix}{secondsLeft / 60}:{secondsLeft % 60:D2}";
 
             if (fillSlider != null && backgroundSlider != null)
             {
@@ -148,7 +209,8 @@ public class ReconnectUIController : MonoBehaviour
             yield return null;
         }
 
-        HandleTimeout();
+        _countdownRoutine = null;
+        onTimeout?.Invoke();
     }
 
     private IEnumerator ShowToastRoutine(string message)
@@ -176,6 +238,9 @@ public class ReconnectUIController : MonoBehaviour
     }
     private void ResetUIState()
     {
+        // Why: whatever was on screen is gone, including an AFK prompt.
+        _afkPromptVisible = false;
+
         if (_countdownRoutine != null) StopCoroutine(_countdownRoutine);
         if (_toastRoutine != null) StopCoroutine(_toastRoutine);
 
