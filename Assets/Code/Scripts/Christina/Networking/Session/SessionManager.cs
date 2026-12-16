@@ -508,6 +508,10 @@ public class SessionManager : NetworkBehaviour, IPlayerEvents
 
         if (!wasWaitingToReconnect && !senderAlreadyRegistered) return false;
 
+        // Why: TryReconnect replaces the old PlayerID in the registry. Keep it, because after a
+        // crash the client returns with a new PlayerID and the old one still owns the avatar.
+        PlayerID? previousPlayerID = registry.FindPlayerIDForSteam(steamID);
+
         if (wasWaitingToReconnect)
         {
             SessionCommandResult reconnectResult = playerCoordinator.TryReconnect(sender, steamID);
@@ -529,6 +533,15 @@ public class SessionManager : NetworkBehaviour, IPlayerEvents
         SendSessionUpdate();
         SendSessionSnapshot(sender, SessionSnapshotFactory.Build(CurrentSession));
         SendStateChangeToClient(sender, GameStateManager.Instance.CurrentState);
+
+        // Why: the old avatar belongs to a dead PlayerID, so the player had no body. SpawnManager
+        // despawns it on Removed and spawns one owned by sender on Added. Not BroadcastPlayerLeft/
+        // Joined: the player never left the session, so no chat messages.
+        if (previousPlayerID.HasValue && previousPlayerID.Value != sender)
+        {
+            OnServerPlayerRemoved?.Invoke(previousPlayerID.Value, steamID, "Rejoined with a new connection.");
+            OnServerPlayerAdded?.Invoke(sender, steamID, existingPlayer.Value.DisplayName);
+        }
 
         Debug.Log($"[SessionManager] Session restored for {displayName} ({steamID}). Was waiting: {wasWaitingToReconnect}");
 
