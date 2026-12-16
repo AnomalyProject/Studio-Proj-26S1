@@ -139,6 +139,9 @@ public class DevConsole : MonoBehaviour
     [Header("Console State")]
     public bool isOpen { get; private set; }
     private static bool logCommands = true; // echo
+    // Why: a UI row per log costs CPU and memory, and in release builds the console cannot be
+    // opened (C4). There, logs go to Player.log and Console.log only.
+    private static bool showLogsInUI;
     private bool screenIsVertical;
     private bool showLogs = true;
     private bool showWarnings = true;
@@ -159,6 +162,8 @@ public class DevConsole : MonoBehaviour
             Destroy(gameObject);
             return;
         }
+        // Why: see showLogsInUI.
+        showLogsInUI = Debug.isDebugBuild;
 
         // Set up UI references
         root = transform.GetChild(0).gameObject;
@@ -515,7 +520,8 @@ public class DevConsole : MonoBehaviour
     #region Logging
     public static void Log(LogEntry entry, bool isCommand = false)
     {
-        if (instance == null) return;
+        // Why: no UI rows, and so no notification sound, in release builds (see showLogsInUI).
+        if (instance == null || !showLogsInUI) return;
 
         // Log instantly if on main thread, otherwise enqueue for next update
         if (UnityMainThreadDispatcher.IsMainThread) instance.LogToUI(entry, isCommand);
@@ -573,6 +579,10 @@ public class DevConsole : MonoBehaviour
             entry.textComponent.text = $"<line-indent=1.5em>{entry.message}</line-indent><size=0.8em>\n{stackPreview}</size>";
         }
 
+        // Why: a reused row kept the listeners of every entry it showed before, so a right click
+        // copied all of them and the old entries stayed in memory. Clear them first.
+        button.OnRightClick.RemoveAllListeners();
+        button.OnLeftClick.RemoveAllListeners();
         // Copy on right click
         button.OnRightClick.AddListener(() => GUIUtility.systemCopyBuffer = entry.Format(true, true));
         // Show stack trace on left click

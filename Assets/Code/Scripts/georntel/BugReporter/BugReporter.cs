@@ -117,6 +117,10 @@ public class BugReporter : MonoBehaviour
             mail.Attachments.Add(new Attachment(tempScreenshotPath));
         }
 
+        // Why: ExceptionLogger keeps up to a second of lines in memory. Write them out first, so the
+        // attached log ends with the latest lines.
+        ExceptionLogger.Flush();
+
         // Attach log only if path is valid
         if (File.Exists(ExceptionLogger.logFilePath))
         {
