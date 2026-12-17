@@ -51,6 +51,10 @@ public class SettingsManager : MonoBehaviour
     [SerializeField] Slider lookSensitivitySlider;
     [SerializeField] Toggle invertLookXToggle, invertLookYToggle;
 
+    // Accessibility
+    [SerializeField] Slider fieldOfViewSlider;
+    [SerializeField] TMP_Text fieldOfViewLabel;
+
     //------------------------------------------------------------//
 
     // Saveable variables: 
@@ -268,7 +272,14 @@ public class SettingsManager : MonoBehaviour
 
     void InitializeAccessibility()
     {
-        // WIP
+        // Field of View
+        // Why: the range lives in FOVController, so the slider and the camera can't disagree.
+        // Without notify, so opening the menu doesn't save the value again.
+        fieldOfViewSlider.minValue = FOVController.MinPreferredFOV;
+        fieldOfViewSlider.maxValue = FOVController.MaxPreferredFOV;
+        fieldOfViewSlider.wholeNumbers = true;
+        fieldOfViewSlider.SetValueWithoutNotify(FOVController.PreferredFOV);
+        UpdateFieldOfViewLabel(FOVController.PreferredFOV);
     }
     #endregion
 
@@ -504,5 +515,16 @@ public class SettingsManager : MonoBehaviour
         Debug.Log($"[SettingsManager] Invert Look Y changed to {value}");
         InputBridge.ChangeInvertY(value);
     }
+
+    //------------------------------------------------------------//
+    // Accessibility
+    public void OnFieldOfViewChanged(float value)
+    {
+        Debug.Log($"[SettingsManager] Field of View changed to {value}");
+        FOVController.SetPreferredFOV(value);
+        UpdateFieldOfViewLabel(value);
+    }
+
+    private void UpdateFieldOfViewLabel(float value) => fieldOfViewLabel.text = $"Field of View: {value:0}";
     #endregion
 }
