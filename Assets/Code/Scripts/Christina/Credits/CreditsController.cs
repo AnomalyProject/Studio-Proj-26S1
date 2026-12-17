@@ -11,7 +11,7 @@ public class CreditsController : MonoBehaviour
 {
     [SerializeField] private CreditsRoll roll;
     [SerializeField] private CreditsSlideshow slideshow;
-    [SerializeField, Tooltip("Leave empty until the credits track is ready.")]
+    [SerializeField, Tooltip("The credits track. The music sources loop, so keep the roll's Scroll Duration a little shorter than the track, or it restarts before it fades out.")]
     private AudioClip creditsMusic;
 
     // the pause menu opens whenever the input context switches to UI, so it reads this to stay closed in the credits
