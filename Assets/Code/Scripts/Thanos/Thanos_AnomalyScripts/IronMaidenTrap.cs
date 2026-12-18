@@ -35,6 +35,23 @@ public class IronMaidenTrap : MonoBehaviour
         trapCoroutine = StartCoroutine(OpenDoors());
     }
 
+    // Why: when the anomaly is switched off while a player is trapped (the round changes at that
+    // moment), OpenDoors stopped halfway and trapCoroutine stayed set, so InvokeTrigger returned early
+    // and the trap never fired again in that map. Reset it here.
+    private void OnDisable()
+    {
+        if (trapCoroutine != null)
+        {
+            StopCoroutine(trapCoroutine);
+            trapCoroutine = null;
+
+            // Only reachable when this component alone is disabled; a deactivated Animator resets itself.
+            if (ironMaidenAnimator != null && ironMaidenAnimator.isActiveAndEnabled) ironMaidenAnimator.SetBool("IsOpen", true);
+        }
+
+        isPlayerInside = false;
+    }
+
     public void CloseDoors()
     {
         ironMaidenAnimator.SetBool("IsOpen", false);

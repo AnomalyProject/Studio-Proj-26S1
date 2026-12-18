@@ -152,7 +152,7 @@ public class ChatUI : MonoBehaviour
                 }
                 else if (clientSession.Players != null)
                 {
-                    playerNames = clientSession.Players.Select(p => p.DisplayName);
+                    playerNames = clientSession.Players.Select(p => (string)p.DisplayName);
                 }
 
                 autocompleteMatches = playerNames.Where(name => name.ToLower().Contains(originalPrefix)).ToList();
@@ -236,18 +236,14 @@ public class ChatUI : MonoBehaviour
             case "/whisper":
                 if (parts.Length > 2)
                 {
-                    string targetName = "";
-                    string message = string.Join(" ", parts, 1, parts.Length - 1);
+                    string rest = string.Join(" ", parts, 1, parts.Length - 1);
 
-                    foreach (string name in GetActivePlayerNames())
-                    {
-                        if (message.Contains(name))
-                        {
-                            message = message.Replace(name, "");
-                            targetName = name;
-                            break;
-                        }
-                    }
+                    // Why: the old loop took the first player whose name appeared anywhere in the text
+                    // (case-sensitive) and removed every copy of it, so "Nick" won over "Nickolas" and a
+                    // name inside the message could pick the wrong person. Match the name right after
+                    // the command, longest first; "" lets the server answer "Player not found".
+                    string targetName = FindWhisperTarget(rest, GetActivePlayerNames());
+                    string message = targetName.Length > 0 ? rest.Substring(targetName.Length).TrimStart() : rest;
 
                     WhisperToPlayer(targetName, message);
                 }
@@ -433,6 +429,25 @@ public class ChatUI : MonoBehaviour
 
         //ReceiveMessage($"<color=purple>[Whisper to {targetName}]</color>", message);   <-- Debug
     }
+    // Returns the longest player name that text starts with (ignoring case) followed by a space or
+    // the end of the text, or "" when none does. Static so it can be checked without a scene.
+    public static string FindWhisperTarget(string text, IEnumerable<string> playerNames)
+    {
+        string best = "";
+        if (string.IsNullOrEmpty(text) || playerNames == null) return best;
+
+        foreach (string name in playerNames)
+        {
+            if (string.IsNullOrEmpty(name) || name.Length <= best.Length) continue;
+            if (!text.StartsWith(name, System.StringComparison.OrdinalIgnoreCase)) continue;
+            if (text.Length > name.Length && text[name.Length] != ' ') continue;
+
+            best = name;
+        }
+
+        return best;
+    }
+
     private List<string> GetActivePlayerNames()
     {
         SessionData serverSession = SessionManager.Instance.CurrentSession;
@@ -444,7 +459,7 @@ public class ChatUI : MonoBehaviour
         }
         if (clientSession.Players != null)
         {
-            return clientSession.Players.Select(p => p.DisplayName).ToList();
+            return clientSession.Players.Select(p => (string)p.DisplayName).ToList();
         }
         return new List<string>();
     }

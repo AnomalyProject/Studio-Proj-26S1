@@ -28,7 +28,8 @@ public class LobbyStandee : MonoBehaviour
         avatarRoot.SetActive(true);
         labelRoot.gameObject.SetActive(true);
         
-        nameText.text = playerInfo.DisplayName;
+        // Why: names come from Steam and TMP reads rich text tags in them; show them as plain text.
+        nameText.text = ChatSanitizer.EscapeRichText(playerInfo.DisplayName);
         if (playerInfo.IsReady && playerInfo.IsInElevator)
         {
             statusText.text = "Ready - In Elevator";

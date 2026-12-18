@@ -31,7 +31,7 @@ public class ElevatorLobbyManager : NetworkBehaviour
         SessionManager.OnServerSessionChanged -= HandleServerSessionChanged;
     }
 
-    // Why: a disconnect resets every ready flag (TryMarkDisconnected -> ResetReadyStates), so the
+    // Why: a disconnected player is not ready (TryMarkDisconnected -> RefreshReadyStates), so the
     // start would fail later. Abort as soon as the departure is no longer valid, but only while
     // still in Lobby: once the match load has started there is nothing to undo.
     private void HandleServerSessionChanged()

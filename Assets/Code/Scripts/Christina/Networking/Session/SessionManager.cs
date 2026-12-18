@@ -443,7 +443,9 @@ public class SessionManager : NetworkBehaviour, IPlayerEvents
     /// and the elevator has not started leaving.
     /// </summary>
     [ServerRpc(requireOwnership: false)]
-    public void RequestJoinSession(string passwordAttempt, RPCInfo info = default)
+    // Why: StringUTF8, because a plain string loses every char above U+00FF on the way, so a
+    // lobby password with Greek letters never matched.
+    public void RequestJoinSession(StringUTF8 passwordAttempt, RPCInfo info = default)
     {
         PlayerID sender = info.sender;
         
@@ -452,7 +454,7 @@ public class SessionManager : NetworkBehaviour, IPlayerEvents
 
         string expected = SessionModeManager.Instance?.PendingLobbyPassword ?? "";
         
-        if (!string.IsNullOrEmpty(expected) && passwordAttempt != expected)
+        if (!string.IsNullOrEmpty(expected) && (string)passwordAttempt != expected)
         {
             SendCommandErrorIfFailed(sender, SessionCommandResult.Failed(
                 SessionErrorCode.InvalidState,
@@ -856,7 +858,7 @@ public class SessionManager : NetworkBehaviour, IPlayerEvents
             return SessionCommandResult.Failed(result.ErrorCode, result.Message);
 
         if (result.ShouldResetReadyStates)
-            sessionStore.Current.ResetReadyStates();
+            sessionStore.Current.RefreshReadyStates();
 
         SendSessionUpdate();
         Debug.Log("[SessionManager] Settings updated.");
@@ -954,7 +956,7 @@ public class SessionManager : NetworkBehaviour, IPlayerEvents
             return SessionCommandResult.Failed(SessionErrorCode.InvalidState, "Selected level is not valid.");
 
         ApplyLevelSelection(sessionStore.Current, level);
-        sessionStore.Current.ResetReadyStates();
+        sessionStore.Current.RefreshReadyStates();
 
         SendSessionUpdate();
 
@@ -1029,7 +1031,7 @@ public class SessionManager : NetworkBehaviour, IPlayerEvents
     /// (since the host is also a client and receives ObserversRpcs).
     /// </summary>
     [ObserversRpc]
-    private void OnPlayerJoined_Client(ulong steamID, string displayName)
+    private void OnPlayerJoined_Client(ulong steamID, StringUTF8 displayName)
     {
         SessionEvents.InvokePlayerJoined(steamID, displayName);
         Debug.Log($"[SessionManager] [Client] Player joined: {displayName} (SteamID: {steamID})");

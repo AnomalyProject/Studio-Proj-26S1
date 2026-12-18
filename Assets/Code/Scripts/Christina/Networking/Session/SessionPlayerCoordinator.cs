@@ -75,7 +75,7 @@ public class SessionPlayerCoordinator
 
         if (!sessionStore.Current.SetPlayerConnected(steamID, false, reconnectDeadline)) return false;
 
-        sessionStore.Current.ResetReadyStates();
+        sessionStore.Current.RefreshReadyStates();
 
         return true;
     }
@@ -120,6 +120,14 @@ public class SessionPlayerCoordinator
         }
 
         sessionStore.Current.SetPlayerConnected(steamID, true, 0f);
+
+        // Why: a new PlayerID means SpawnManager despawns the old avatar and spawns a new one at a
+        // spawn point. The old avatar left the lobby elevator without OnTriggerExit, so its flag is
+        // stale; the trigger sets it again if the new avatar is inside.
+        if (oldPlayerID.HasValue && oldPlayerID.Value != newPlayerID)
+            sessionStore.Current.ClearElevatorState(steamID);
+
+        sessionStore.Current.RefreshReadyStates();
         registry.Register(newPlayerID, steamID, playerInfo.Value.IsHost);
 
         return SessionCommandResult.Succeeded();
@@ -149,7 +157,7 @@ public class SessionPlayerCoordinator
     {
         sessionStore.Current.RemovePlayer(steamID);
         registry.Unregister(playerID);
-        sessionStore.Current.ResetReadyStates();
+        sessionStore.Current.RefreshReadyStates();
     }
 
     private bool IsJoinAllowedInCurrentGameState()
@@ -179,7 +187,7 @@ public class SessionPlayerCoordinator
 
         sessionStore.Current.RemovePlayer(steamID);
         registry.Unregister(oldPlayerID);
-        sessionStore.Current.ResetReadyStates();
+        sessionStore.Current.RefreshReadyStates();
 
         return SessionCommandResult.Succeeded();
     }

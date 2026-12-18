@@ -191,6 +191,10 @@ public class SessionModeManager : MonoBehaviour
                 SceneLoader.Instance.LoadScene("MainMenu");
             }
 
+            // Why: the loading screen lives on the DontDestroyOnLoad SceneLoader. When the host left or
+            // the connection dropped while it was showing, nothing hid it, and it covered the menu.
+            if (SceneLoader.Instance != null) SceneLoader.Instance.HideUILocal();
+
             PendingLobbyPassword = string.Empty;
             devClientSteamID = 0;
             SetMode(SessionMode.None);

@@ -14,16 +14,18 @@ public class PlayerNameplate : NetworkBehaviour
     /// Kept as a public method so the name can be set after the object is created.
     /// </summary>
 
+    private bool listensForVisibility;
+
     private void Start() {
-        if(TextChatManager.Instance != null) {
-            nameplateVisuals.SetActive(TextChatManager.Instance.isNameplateVisible);
-        }
+        ListenForVisibility();
     }
 
+    // Why: StringUTF8, because a plain string param garbles non-Latin names on other screens.
+    // EscapeRichText: TMP reads rich text tags in a Steam name; show it as plain text.
     [ObserversRpc(bufferLast: true)]
-    public void SetName(string displayName, int colourIndex)
+    public void SetName(StringUTF8 displayName, int colourIndex)
     {
-        nameText.text = displayName;
+        nameText.text = ChatSanitizer.EscapeRichText(displayName);
         nameText.color = PlayerColour.GetColor(colourIndex);
     }
     
@@ -43,6 +45,9 @@ public class PlayerNameplate : NetworkBehaviour
     {
         base.OnSpawned(asServer);
 
+        // Why: ownership is known here, so the local player's own plate gets hidden again.
+        if (!asServer) ListenForVisibility();
+
         if (!SteamManager.Initialized) return;
         if (!owner.HasValue) return;
 
@@ -53,7 +58,7 @@ public class PlayerNameplate : NetworkBehaviour
 
         if (playerInfo.HasValue)
         {
-            nameText.text = playerInfo.Value.DisplayName;
+            nameText.text = ChatSanitizer.EscapeRichText(playerInfo.Value.DisplayName);
             nameText.color = playerInfo.Value.GetPlayerColor();
 
             if (isOwner && TelemetryManager.Instance != null)
@@ -63,21 +68,33 @@ public class PlayerNameplate : NetworkBehaviour
         }
     }
 
-    private void OnEnable() {
-        if (TextChatManager.Instance != null)
+    // Why: subscribe once for the object's whole life. nameplateVisuals is this same GameObject, so
+    // the old OnEnable/OnDisable pair unsubscribed as soon as /hide names hid it, and typing the
+    // command again never reached the hidden plates.
+    private void ListenForVisibility() {
+        if (TextChatManager.Instance == null) return;
+
+        if (!listensForVisibility)
         {
             TextChatManager.Instance.OnNameplateVisibilityChanged += UpdateVisibility;
+            listensForVisibility = true;
         }
+
+        UpdateVisibility(TextChatManager.Instance.isNameplateVisible);
     }
 
-    private void OnDisable() {
-        if (TextChatManager.Instance != null)
+    protected override void OnDestroy() {
+        base.OnDestroy();
+
+        if (listensForVisibility && TextChatManager.Instance != null)
         {
             TextChatManager.Instance.OnNameplateVisibilityChanged -= UpdateVisibility;
         }
     }
 
     private void UpdateVisibility(bool isVisible) {
-        nameplateVisuals.SetActive(isVisible);
+        // Why: the local player's own plate always stays hidden (see PlayerBody); showing it would
+        // float the name in front of the camera.
+        nameplateVisuals.SetActive(isVisible && !isOwner);
     }
 }

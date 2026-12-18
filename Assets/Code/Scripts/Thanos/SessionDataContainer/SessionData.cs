@@ -40,7 +40,9 @@ public struct PlayerSessionInfo
 public struct ClientPlayerInfo
 {
     public ulong SteamID;
-    public string DisplayName;
+    // Why: PurrNet packs a plain string at 8 bits per char, so Greek, Cyrillic or emoji names
+    // arrived garbled on every other screen. StringUTF8 is sent as UTF-8.
+    public PurrNet.StringUTF8 DisplayName;
     public bool IsReady;
     public bool IsHost;
     public bool IsInElevator;
@@ -140,14 +142,29 @@ public class SessionData
 
     public bool AllPlayersReady => Players.Count > 0 && Players.All(pp => pp.IsReady);
 
-    public void ResetReadyStates()
+    // Why: since the Ready button was removed, "ready" means "inside the lobby elevator". Clearing
+    // the flag on a level, settings or player change left everyone inside not ready, so the
+    // elevator would not leave until they walked out and back in. Rebuild it instead: a player
+    // waiting to reconnect stays not ready, so a departure still aborts (NET-H1).
+    public void RefreshReadyStates()
     {
         for (int i = 0; i < Players.Count; i++)
         {
             var pp = Players[i];
-            pp.IsReady = false;
+            pp.IsReady = pp.IsInElevator && pp.IsConnected;
             Players[i] = pp;
         }
+    }
+
+    public void ClearElevatorState(ulong steamID)
+    {
+        int index = FindPlayerIndex(steamID);
+        if (index < 0) return;
+
+        PlayerSessionInfo player = Players[index];
+        player.IsInElevator = false;
+        player.IsReady = false;
+        Players[index] = player;
     }
     
     public void ResetLobbyPlayerStates()

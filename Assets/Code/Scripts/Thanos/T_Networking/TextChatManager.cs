@@ -161,6 +161,51 @@ public class TextChatManager : NetworkBehaviour
     /// <summary>
     /// Finds the session player behind a PurrNet PlayerID. Server only.
     /// </summary>
+    public enum WhisperLookup { Found, NotFound, Self, Ambiguous }
+
+    // Why: the first player whose name merely contained the target won, so "Nick" could reach
+    // "Nickolas". Prefer an exact name (ignoring case), then a single partial match; with two
+    // candidates ask for the full name instead of guessing. Static so it can be checked without a scene.
+    public static WhisperLookup FindWhisperTarget(List<PlayerSessionInfo> players, string target, ulong senderSteamID, out PlayerSessionInfo match)
+    {
+        WhisperLookup exact = LookupWhisperTarget(players, target, senderSteamID, exactName: true, out match);
+        if (exact != WhisperLookup.NotFound) return exact;
+
+        return LookupWhisperTarget(players, target, senderSteamID, exactName: false, out match);
+    }
+
+    private static WhisperLookup LookupWhisperTarget(List<PlayerSessionInfo> players, string target, ulong senderSteamID, bool exactName, out PlayerSessionInfo match)
+    {
+        match = default;
+        if (players == null || string.IsNullOrWhiteSpace(target)) return WhisperLookup.NotFound;
+
+        int others = 0;
+        bool senderMatches = false;
+
+        foreach (PlayerSessionInfo player in players)
+        {
+            string name = player.DisplayName ?? "";
+            bool hit = exactName
+                ? string.Equals(name, target, StringComparison.OrdinalIgnoreCase)
+                : name.IndexOf(target, StringComparison.OrdinalIgnoreCase) >= 0;
+
+            if (!hit) continue;
+
+            if (player.SteamID == senderSteamID)
+            {
+                senderMatches = true;
+                continue;
+            }
+
+            match = player;
+            others++;
+        }
+
+        if (others == 1) return WhisperLookup.Found;
+        if (others > 1) return WhisperLookup.Ambiguous;
+        return senderMatches ? WhisperLookup.Self : WhisperLookup.NotFound;
+    }
+
     private bool TryGetSessionPlayer(SessionData session, PlayerID playerID, out PlayerSessionInfo playerInfo)
     {
         playerInfo = default;
@@ -251,7 +296,8 @@ public class TextChatManager : NetworkBehaviour
     }
 
     /// <summary>
-    /// Sends a private message from the calling player to the first player whose name contains targetName.
+    /// Sends a private message from the calling player to the player named targetName: an exact name
+    /// first (ignoring case), otherwise the only player whose name contains it.
     /// </summary>
     /// <remarks>Same rules as SendChatMessage: the sender comes from RPCInfo, the rate limit is shared and
     /// all text is escaped. An empty or unknown target gets an error back.</remarks>
@@ -287,31 +333,28 @@ public class TextChatManager : NetworkBehaviour
             text = text.Substring(0, maxMessageLength);
         }
 
-        ulong targetSteamID = 0;
-        string actualTargetName = target;
-
-        foreach (var player in currsession.Players)
-        {
-            if (player.DisplayName.Contains(target, StringComparison.OrdinalIgnoreCase))
-            {
-                targetSteamID = player.SteamID;
-                actualTargetName = player.DisplayName;
-                break;
-            }
-        }
+        WhisperLookup lookup = FindWhisperTarget(currsession.Players, target, senderInfo.SteamID, out PlayerSessionInfo targetInfo);
+        ulong targetSteamID = lookup == WhisperLookup.Found ? targetInfo.SteamID : 0;
+        string actualTargetName = lookup == WhisperLookup.Found ? targetInfo.DisplayName : target;
 
         // Why: targetName is raw client text and is echoed back in the error messages.
         string safeTarget = ChatSanitizer.EscapeRichText(actualTargetName);
 
-        if (targetSteamID == 0)
+        if (lookup == WhisperLookup.Self)
         {
-            SendWhisperError(info.sender, $"Player '{safeTarget}' not found.");
+            SendWhisperError(info.sender, "You cannot whisper yourself. Try socializing with others, i think its time.");
             return;
         }
 
-        if (targetSteamID == senderInfo.SteamID)
+        if (lookup == WhisperLookup.Ambiguous)
         {
-            SendWhisperError(info.sender, "You cannot whisper yourself. Try socializing with others, i think its time.");
+            SendWhisperError(info.sender, $"More than one player matches '{safeTarget}'. Type the full name.");
+            return;
+        }
+
+        if (targetSteamID == 0)
+        {
+            SendWhisperError(info.sender, $"Player '{safeTarget}' not found.");
             return;
         }
 

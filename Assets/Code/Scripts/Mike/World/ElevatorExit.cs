@@ -32,6 +32,11 @@ public class ElevatorExit : LevelExitPoint
     [SerializeField] private AudioClip openClip;
     [SerializeField] private AudioClip closeClip;
 
+    // Longest time the doors stay closed waiting for the next map on this machine.
+    private const float MaxDoorHoldSeconds = 20f;
+    private Coroutine doorHoldRoutine;
+    private float speedBeforeHold = 1f;
+
     protected override void Awake()
     {
         base.Awake();
@@ -134,5 +139,46 @@ public class ElevatorExit : LevelExitPoint
     }
     public void AnimEvent_FullyOpened() => OnFullyOpened?.Invoke();
     public void AnimEvent_FullyClosed() => OnFullyClosed?.Invoke();
-    public void AnimEvent_OnStartOpen() => OnStartOpen?.Invoke();
+    // Why: the Full Loop clip starts opening the doors ~12.9 s after the press on every machine,
+    // whether or not that machine has the next map yet. On a slow PC the doors opened onto nothing.
+    // Hold them closed (the ride keeps shaking) until this machine shows the new map, at most
+    // MaxDoorHoldSeconds. Only during a gameplay map change: the lobby and tutorial have no GameManager.
+    public void AnimEvent_OnStartOpen()
+    {
+        if (IsWaitingForMap())
+        {
+            if (doorHoldRoutine == null) doorHoldRoutine = StartCoroutine(HoldDoorsForMap());
+            return;
+        }
+
+        OnStartOpen?.Invoke();
+    }
+
+    private static bool IsWaitingForMap() => GameManager.Instance != null && GameManager.Instance.IsWaitingForMap;
+
+    private IEnumerator HoldDoorsForMap()
+    {
+        speedBeforeHold = anim.speed > 0f ? anim.speed : 1f;
+        anim.speed = 0f;
+
+        float giveUpAt = Time.unscaledTime + MaxDoorHoldSeconds;
+        while (IsWaitingForMap() && Time.unscaledTime < giveUpAt) yield return null;
+
+        if (IsWaitingForMap()) Debug.LogWarning($"[ElevatorExit] {name}: the next map did not appear within {MaxDoorHoldSeconds} s. Opening the doors anyway.");
+
+        ReleaseDoorHold();
+        OnStartOpen?.Invoke();
+    }
+
+    private void ReleaseDoorHold()
+    {
+        anim.speed = speedBeforeHold;
+        doorHoldRoutine = null;
+    }
+
+    // Why: disabling the object stops the hold coroutine; never leave the Animator frozen.
+    private void OnDisable()
+    {
+        if (doorHoldRoutine != null) ReleaseDoorHold();
+    }
 }

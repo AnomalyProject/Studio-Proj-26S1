@@ -56,6 +56,13 @@ public class GameManager : NetworkBehaviour
     private bool pendingExitEnabled;
     private bool hasPendingInteraction;
 
+    // Set on every machine when an elevator is used, cleared when that machine shows the next map.
+    // ElevatorExit holds its doors closed while it is set.
+    public bool IsWaitingForMap { get; private set; }
+
+    // Server only: the doors finished opening before the next room's state was applied.
+    private bool doorsOpenedBeforeState;
+
     //Analytics
     private float floorStartTime;
     private string lastLoggedAnomalyName = "None";
@@ -96,12 +103,14 @@ public class GameManager : NetworkBehaviour
     {
         MapOrientor.OnElevatorInteracted += HandleElevatorInteracted;
         anomalyManager.OnStateChanged += HandleStateChanged;
+        anomalyManager.OnMapChanged += HandleMapApplied;
     }
 
     private void OnDisable()
     {
         MapOrientor.OnElevatorInteracted -= HandleElevatorInteracted;
         anomalyManager.OnStateChanged -= HandleStateChanged;
+        anomalyManager.OnMapChanged -= HandleMapApplied;
     }
 
     protected override void OnDestroy()
@@ -124,6 +133,7 @@ public class GameManager : NetworkBehaviour
         CurrentProgress = 0;
         ElevatorCoolDown = false;
         hasPendingInteraction = false;
+        doorsOpenedBeforeState = false;
 
         StopPunishmentTimer();
         if (mapChangeCoroutine != null)
@@ -151,7 +161,16 @@ public class GameManager : NetworkBehaviour
     /// </summary>
     public void ApplyPendingElevatorInteraction()
     {
-        if (!isServer || !hasPendingInteraction) return;
+        if (!isServer) return;
+
+        if (!hasPendingInteraction)
+        {
+            // Why: on a very slow host the doors can finish opening before the next room's state is
+            // applied (ElevatorExit stops holding them after a while). The interaction queued later
+            // then waited for an OnFullyOpened that had already fired, and the elevators stayed locked.
+            if (IsWaitingForMap) doorsOpenedBeforeState = true;
+            return;
+        }
 
         hasPendingInteraction = false;
         SetElevatorInteraction(pendingEntryEnabled, pendingExitEnabled);
@@ -187,6 +206,14 @@ public class GameManager : NetworkBehaviour
             case AnomalyManager.RoomState.PunishmentRoom:
                 HandlePunishmentRoomEntry();
                 SetElevatorChoice(entryHasAnomaly: true, exitHasAnomaly: false);
+
+                // Why: the timer normally starts on OnFullyOpened, which already fired in this case.
+                // IsWaitingForMap is still true here (the map event comes after the state event).
+                if (doorsOpenedBeforeState)
+                {
+                    doorsOpenedBeforeState = false;
+                    StartPunishTimerNow();
+                }
                 break;
 
             case AnomalyManager.RoomState.WinRoom:
@@ -205,7 +232,13 @@ public class GameManager : NetworkBehaviour
     /// </summary>
     private void HandleElevatorInteracted(LevelExitPoint usedElevator, bool decision)
     {
+        // Why: every machine plays the door animation, so every machine waits for its own copy of
+        // the next map before the doors open (see ElevatorExit.AnimEvent_OnStartOpen).
+        IsWaitingForMap = true;
+
         if (!isServer || !TryStartCooldown()) return;
+
+        doorsOpenedBeforeState = false;
 
         //===========DO NOT TOUCH -> TELEMETRY DATA=========== :)
         float timeSpentOnFloor = Time.time - floorStartTime;
@@ -362,6 +395,16 @@ public class GameManager : NetworkBehaviour
     #region Punishment Timer
     public void StartPunishTimer_Server()
     {
+        // Why: if the doors had to open before the next room arrived, CurrentState is still the room
+        // the players just left. Leaving the punishment room then started a timer whose expiry sends
+        // everyone to the lobby. HandleStateChanged starts the timer for the new room instead.
+        if (IsWaitingForMap) return;
+
+        StartPunishTimerNow();
+    }
+
+    private void StartPunishTimerNow()
+    {
         if (!isServer || anomalyManager.CurrentState != AnomalyManager.RoomState.PunishmentRoom) return;
         BeginPunishmentRoomTimer_ObserversRpc(punishmentTimeLimit);
     }
@@ -419,6 +462,14 @@ public class GameManager : NetworkBehaviour
     /// </summary>
     private void QueueElevatorInteraction(bool entryEnabled, bool exitEnabled)
     {
+        // Why: the doors are already open (see ApplyPendingElevatorInteraction), so apply it now.
+        if (doorsOpenedBeforeState)
+        {
+            doorsOpenedBeforeState = false;
+            SetElevatorInteraction(entryEnabled, exitEnabled);
+            return;
+        }
+
         pendingEntryEnabled = entryEnabled;
         pendingExitEnabled = exitEnabled;
         hasPendingInteraction = true;
@@ -511,6 +562,8 @@ public class GameManager : NetworkBehaviour
     }
 
     private void ResetCooldown() => ElevatorCoolDown = false;
+
+    private void HandleMapApplied(GameMap _) => IsWaitingForMap = false;
 
     private void LogProgress(string context) => Debug.Log($"[GameManager] {context} | Progress: {CurrentProgress} / {requiredCorrectDecisions}");
 

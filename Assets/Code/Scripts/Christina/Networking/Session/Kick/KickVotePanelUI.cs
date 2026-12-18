@@ -68,7 +68,7 @@ public class KickVotePanelUI : MonoBehaviour
         }
         else
         {
-            titleText.text = $"Remove {data.TargetDisplayName}?";
+            titleText.text = $"Remove {ChatSanitizer.EscapeRichText(data.TargetDisplayName)}?";
             progressText.text = $"{data.YesVotes}/{data.RequiredYesVotes} yes votes";
             yesButton.gameObject.SetActive(true);
             noButton.gameObject.SetActive(true);

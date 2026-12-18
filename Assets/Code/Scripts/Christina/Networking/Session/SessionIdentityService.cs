@@ -70,7 +70,10 @@ public class SessionIdentityService
         string trimmed = displayName.Trim();
         if (trimmed.Length > MaxDisplayNameLength)
         {
-            trimmed = trimmed.Substring(0, MaxDisplayNameLength);
+            // Why: a cut between the two halves of a surrogate pair (an emoji) leaves a broken char.
+            int length = MaxDisplayNameLength;
+            if (char.IsHighSurrogate(trimmed[length - 1])) length--;
+            trimmed = trimmed.Substring(0, length);
         }
 
         return trimmed;

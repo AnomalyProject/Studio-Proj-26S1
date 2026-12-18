@@ -65,6 +65,15 @@ public class SceneLoader : NetworkBehaviour
         HideUI();
     }
 
+    // Why: when a session stops, PurrNet briefly disables network scene objects, and Unity stops every
+    // coroutine on a disabled object. A load that was running then (the host left to the menu mid-load)
+    // never reached the end of PerformAsyncLoading, so isLoading stayed true and every later load was
+    // refused: no loading screen until the game was restarted.
+    private void OnDisable()
+    {
+        isLoading = false;
+    }
+
     private IEnumerator Start()
     {
         yield return new WaitForSeconds(1); // wait a sec to avoid an infinite loop and freezing
@@ -178,13 +187,23 @@ public class SceneLoader : NetworkBehaviour
         if (isSpawned) ShowUI_Observers(false);
     }
 
+    // Why: hides only this machine's loading screen. Used after a network teardown, when the
+    // observer RPC in HideUI can no longer be sent.
+    public void HideUILocal()
+    {
+        if (loadingScreen != null) loadingScreen.SetActive(false);
+    }
+
     public void SetProgress(float value)
     {
         if (progressBar != null) progressBar.value = value;
         if (isSpawned) SetProgress_Observers(value);
     }
 
-    [ObserversRpc(excludeSender: true)]
+    // Why: buffered, so a client that reconnects (SessionReconnectService keeps it in the scene) or
+    // joins mid-session gets the last state. A client that was offline when the load ended missed
+    // the hide, and the loading screen stayed over the game.
+    [ObserversRpc(excludeSender: true, bufferLast: true)]
     private void ShowUI_Observers(bool show)
     {
         if (loadingScreen != null) loadingScreen.SetActive(show);

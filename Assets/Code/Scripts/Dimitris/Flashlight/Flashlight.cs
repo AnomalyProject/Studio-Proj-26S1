@@ -57,6 +57,21 @@ public class Flashlight : PlayerItem, IInteractable<MonoBehaviour>
     }
 
 
+    // Why: called by the owner's inventory when the flashlight is put away. The other players still
+    // see the held item, so a lit flashlight in the pocket kept its beam on for them. Always ask:
+    // flashlightOn may not have caught up yet if it was switched on a moment ago.
+    public void TurnOffWhenStowed()
+    {
+        if (!isOwner || !isSpawned) return;
+        TurnOff_ServerRpc();
+    }
+
+    [ServerRpc]
+    private void TurnOff_ServerRpc()
+    {
+        if (flashlightOn.value) ToggleFlashlightOff();
+    }
+
     //Switch States if requirements for toggle are true opens the light else closes it
     private void ToggleFlashlight()
     {
@@ -103,6 +118,10 @@ public class Flashlight : PlayerItem, IInteractable<MonoBehaviour>
         if (flashlightOn.value == flashlightLight.enabled) return;
 
         flashlightLight.enabled = state;
+
+        // Why: the owner's copy is inactive while put away, and its click sound (PlayOneShot) would
+        // only log "Can not play a disabled audio source".
+        if (!gameObject.activeInHierarchy) return;
 
         if (state)
         {

@@ -21,7 +21,7 @@ public class PlayerListUI : MonoBehaviour
     {
         playerSteamID = playerInfo.SteamID;
         
-        nameText.text = playerInfo.DisplayName;
+        nameText.text = ChatSanitizer.EscapeRichText(playerInfo.DisplayName);
         hostIndicator.SetActive(playerInfo.IsHost);
         
         bool canKick = canStartKickVote && playerInfo.SteamID != localSteamID && !playerInfo.IsHost && !playerInfo.IsWaitingToReconnect;
@@ -46,7 +46,7 @@ public class PlayerListUI : MonoBehaviour
             return;
         }
         
-        nameText.text = playerInfo.DisplayName;
+        nameText.text = ChatSanitizer.EscapeRichText(playerInfo.DisplayName);
         
         //Ready status colour
         statusText.text = playerInfo.IsReady ? "Ready" : "Not Ready";

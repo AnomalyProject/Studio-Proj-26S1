@@ -227,7 +227,7 @@ public class LobbyUI : MonoBehaviour
         
         if (kickReasonPanel) kickReasonPanel.SetActive(true);
         
-        if (kickReasonTargetText) kickReasonTargetText.text = $"Remove {GetPlayerDisplayName(targetSteamID)}?";
+        if (kickReasonTargetText) kickReasonTargetText.text = $"Remove {ChatSanitizer.EscapeRichText(GetPlayerDisplayName(targetSteamID))}?";
     }
     
     private void SetupKickReasonDropdown()
@@ -307,6 +307,11 @@ public class LobbyUI : MonoBehaviour
     public void OnInviteClicked()
     {
         if (IsSoloMode()) return;
+
+        // Why: the Invite button sits under the host-only Multiplayer Settings, but its
+        // SimpleInteractable is an ObserversRpc, so one press opened the Steam overlay on every
+        // player's screen. Open it only for the host, like RequestMaxPlayers.
+        if (SessionManager.Instance == null || !SessionManager.Instance.IsHost) return;
 
         if (SessionModeManager.Instance != null &&
             SessionModeManager.Instance.CurrentMode == SessionMode.DevHost)

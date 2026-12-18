@@ -19,5 +19,7 @@ public class PingObject : NetworkBehaviour
         transform.localScale = Vector3.one * scale;
     }
 
-    [ObserversRpc] public void SetColor_Observers(Color color) => pingImage.color = color;
+    // Why: sent right after the server spawns the ping; buffered so a client that sets up the ping
+    // after the call still gets the player's colour instead of the default.
+    [ObserversRpc(bufferLast: true)] public void SetColor_Observers(Color color) => pingImage.color = color;
 }

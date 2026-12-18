@@ -50,7 +50,7 @@ public class SessionDataController : MonoBehaviour
         }
         Debug.Log($"Everyone Ready now? {CurrentSession.AllPlayersReady}");
 
-        CurrentSession.ResetReadyStates();
+        CurrentSession.RefreshReadyStates();
         Debug.Log($"Post-Reset Ready Check: {CurrentSession.AllPlayersReady}");
 
         CurrentSession.RemovePlayer(99999);

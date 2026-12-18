@@ -174,6 +174,20 @@ public class PlayerInventory : NetworkBehaviour
 
     private void ShowFocusedHeldItem()
     {
+        GameObject previousInstance = activeInstance;
+        ShowFocusedHeldItemObject();
+
+        // Why: held items are hidden only on the owner's screen; the other players keep seeing them.
+        // A lit flashlight put away kept its beam on for everyone else, so switch it off.
+        if (previousInstance != null && previousInstance != activeInstance &&
+            previousInstance.TryGetComponent(out Flashlight flashlight))
+        {
+            flashlight.TurnOffWhenStowed();
+        }
+    }
+
+    private void ShowFocusedHeldItemObject()
+    {
         HideAllHeldItems();
 
         if (activeInstance != null) activeInstance.SetActive(false);

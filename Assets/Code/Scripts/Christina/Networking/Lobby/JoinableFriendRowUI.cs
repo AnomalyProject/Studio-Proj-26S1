@@ -17,7 +17,8 @@ public class JoinableFriendRowUI : MonoBehaviour
         lobbyID = friendInfo.LobbyID;
         onJoinPressed = joinCallback;
         
-        displayNameText.text = friendInfo.DisplayName;
+        // Why: Steam names can hold rich text tags; show them as plain text.
+        displayNameText.text = ChatSanitizer.EscapeRichText(friendInfo.DisplayName);
         
         joinButton.onClick.RemoveListener(HandleJoinPressed);
         joinButton.onClick.AddListener(HandleJoinPressed);

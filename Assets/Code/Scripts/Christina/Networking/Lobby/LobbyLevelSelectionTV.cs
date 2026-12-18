@@ -23,8 +23,31 @@ public class LobbyLevelSelectionTV : NetworkBehaviour
          base.OnSpawned(asServer);
 
          focusedIndex.onChanged += HandleFocusedIndexChanged;
+
+         // Why: the session keeps the chosen level across a match, but the TV is rebuilt with the
+         // lobby scene and started at 0 ("Random"). After a match it showed Random while the next
+         // match used the old choice, so start from the level that is really selected.
+         if (asServer) FocusSelectedLevel();
+
          RefreshScreen();
          RefreshHostControls();
+     }
+
+     private void FocusSelectedLevel()
+     {
+         if (!HasLevels() || SessionManager.Instance == null) return;
+
+         SessionData session = SessionManager.Instance.CurrentSession;
+         if (session == null || string.IsNullOrEmpty(session.SelectedLevelId)) return;
+
+         for (int i = 0; i < levelCatalog.LevelCount; i++)
+         {
+             LevelDefinition level = levelCatalog.Levels[i];
+             if (level == null || level.Id != session.SelectedLevelId) continue;
+
+             if (focusedIndex.value != i) focusedIndex.value = i;
+             return;
+         }
      }
 
      protected override void OnDespawned()
