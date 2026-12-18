@@ -58,6 +58,7 @@ public class SteamSessionBridge : MonoBehaviour
     private Callback<LobbyEnter_t> lobbyEnteredCallback;
     private Callback<LobbyChatUpdate_t> lobbyChatUpdateCallback;
     private Callback<GameLobbyJoinRequested_t> joinRequestedCallback;
+    private Callback<GameOverlayActivated_t> overlayActivatedCallback;
     
     private CSteamID pendingHostLobbyId;
     
@@ -88,6 +89,7 @@ public class SteamSessionBridge : MonoBehaviour
         lobbyEnteredCallback = Callback<LobbyEnter_t>.Create(OnLobbyEntered);
         lobbyChatUpdateCallback = Callback<LobbyChatUpdate_t>.Create(OnLobbyChatUpdate);
         joinRequestedCallback = Callback<GameLobbyJoinRequested_t>.Create(OnGameLobbyJoinRequested);
+        overlayActivatedCallback = Callback<GameOverlayActivated_t>.Create(OnGameOverlayActivated);
 
         lobbyCreatedCallResult = CallResult<LobbyCreated_t>.Create(OnLobbyCreated);
 
@@ -916,6 +918,26 @@ public class SteamSessionBridge : MonoBehaviour
             changeType.HasFlag(EChatMemberStateChange.k_EChatMemberStateChangeDisconnected))
         {
             Debug.Log($"[SteamBridge] {userName} left the Steam lobby");
+        }
+    }
+
+    // Why: Shift+Tab (or the Steam button) over gameplay left the player in gameplay input with a
+    // locked cursor. Co-op cannot pause time, so opening the overlay opens the pause menu, as Escape does.
+    private void OnGameOverlayActivated(GameOverlayActivated_t data)
+    {
+        // Why: on close the pause menu stays open on purpose; the player resumes when ready.
+        if (data.m_bActive == 0) return;
+
+        Debug.Log($"[SteamBridge] Steam overlay opened (by player: {data.m_bUserInitiated}, input: {InputBridge.CurrentContext})");
+
+        // Why: the lobby's Invite button opens the overlay itself; that must not open the pause menu.
+        if (!data.m_bUserInitiated) return;
+
+        // Why: same rule as the Escape key (GlobalInputCallbacks.OnToggleUI).
+        if (InputBridge.CurrentContext == InputBridge.InputContext.Player ||
+            InputBridge.CurrentContext == InputBridge.InputContext.noClip)
+        {
+            InputBridge.SetContext(InputBridge.InputContext.UI);
         }
     }
 
