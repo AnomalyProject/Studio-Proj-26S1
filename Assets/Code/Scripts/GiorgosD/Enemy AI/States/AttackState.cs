@@ -7,6 +7,8 @@ public class AttackState : BaseState
     private PlayerBody targetPlayer;
     private bool hasHitTarget;
     private bool shouldAttack;
+    // Why: counts down to a forced Outcome() if the AttackEnd event never fires.
+    private float attackTimeout;
 
     public AttackState(EnemyBrain brain, EnemyPawn body, EnemySounds sound) : base(brain, body, sound)
     {
@@ -15,6 +17,10 @@ public class AttackState : BaseState
     public override void Enter()
     {
         base.Enter();
+
+        // Why: clear flags an interrupted swing may have left, so every attack has its wind-up.
+        shouldAttack = false;
+        hasHitTarget = false;
 
         target = brain.TargetPos;
         targetPlayer = target != null ? target.GetComponent<PlayerBody>() : null;
@@ -34,17 +40,31 @@ public class AttackState : BaseState
         
         sound.SelectGrowl(brain.CurrentStateID);
         
-        hasHitTarget = false;
+        // Why: start the fallback clock for this swing.
+        attackTimeout = body.AttackFallbackTime;
         
         body.OnStartAttack.AddListener(ActivateAttack);
         body.OnEndAttack.AddListener(Outcome);
 
-        body.anim.SetTrigger("Attack");
+        body.anim.SetTrigger(EnemyAnim.Attack);
     }
 
     public override void Update()
     {
-        if (target == null) return;
+        // Why: leave Attack even if the AttackEnd event is lost (interrupted clip).
+        attackTimeout -= Time.deltaTime;
+        if (attackTimeout <= 0f)
+        {
+            Outcome();
+            return;
+        }
+
+        // Why: a despawned target ends the attack instead of freezing the Stalker here.
+        if (target == null)
+        {
+            brain.ChangeState(EnemyBrain.StateID.Idle);
+            return;
+        }
 
         // Why: don't track a chalked player. RotateTowards no longer checks this itself.
         if (targetPlayer == null || !targetPlayer.Invis.IsInvis) body.RotateTowards(target.position);
@@ -115,7 +135,11 @@ public class AttackState : BaseState
 
     public override void Exit()
     {
-        body.anim.ResetTrigger("Attack");
+        // Why: an interrupted swing (stun, state change) must not carry into the next Attack.
+        shouldAttack = false;
+        hasHitTarget = false;
+
+        body.anim.ResetTrigger(EnemyAnim.Attack);
         
         body.OnStartAttack.RemoveListener(ActivateAttack);
         body.OnEndAttack.RemoveListener(Outcome);

@@ -19,7 +19,13 @@ public class StunnedState : BaseState
         sound.SelectGrowl(brain.CurrentStateID);
 
         if (body.anim != null)
-            body.anim.SetBool("IsStunned", true);
+        {
+            // Why: the bool holds the Stunned loop; the trigger plays the get-hit once per stun.
+            // Bool first, so a re-stun keeps both IsStunned writes next to each other in
+            // PurrNet's network batch.
+            body.anim.SetBool(EnemyAnim.IsStunned, true);
+            body.anim.SetTrigger(EnemyAnim.Stun);
+        }
     }
 
     public override void Update()
@@ -34,6 +40,10 @@ public class StunnedState : BaseState
     {
         // Reset stun animation state
         if (body.anim != null)
-            body.anim.SetBool("IsStunned", false);
+        {
+            // Why: drop an unused trigger so it can't replay the get-hit later.
+            body.anim.ResetTrigger(EnemyAnim.Stun);
+            body.anim.SetBool(EnemyAnim.IsStunned, false);
+        }
     }
 }

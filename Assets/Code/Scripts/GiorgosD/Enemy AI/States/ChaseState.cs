@@ -16,10 +16,16 @@ public class ChaseState : BaseState
     {
         base.Enter();
 
-        if (body.anim != null) body.anim.ResetTrigger("Attack");
-        
         body.SetMoveSpeed(true);
-        body.anim.SetBool("IsRun", true);
+
+        // Why: IsRun must be the first animator write here. PurrNet 1.19.1 sends one batch per
+        // tick and, when a parameter is written twice with another action between, keeps the
+        // first write and drops the later one. Written first, IsRun = true sits right after the
+        // previous state's IsRun = false, the two merge, and clients get true. Before, clients
+        // saw an Investigate -> Chase in idle pose.
+        body.anim.SetBool(EnemyAnim.IsRun, true);
+
+        if (body.anim != null) body.anim.ResetTrigger(EnemyAnim.Attack);
 
         // Why: resolve the target once per chase and start the lost-sight timer at zero.
         target = brain.TargetPos;
@@ -95,7 +101,7 @@ public class ChaseState : BaseState
 
     public override void Exit()
     {
-        body.anim.SetBool("IsRun", false);
+        body.anim.SetBool(EnemyAnim.IsRun, false);
         body.OnLostPlayer.RemoveListener(LostPlayer);
     }
 }

@@ -72,6 +72,13 @@ public class EnemyPawn : NetworkBehaviour
 
     public bool IsAttackCooldown => isAttackCooldown;
 
+    // Why: safety exit from AttackState if the AttackEnd animation event never arrives.
+    // attack2 lasts about 2.3 s (2.79 s clip at speed 1.2); keep this a little longer.
+    [SerializeField, Tooltip("Seconds after which AttackState ends even without the AttackEnd event.")]
+    private float attackFallbackTime = 3.0f;
+
+    public float AttackFallbackTime => attackFallbackTime;
+
     [Header("Stuck Settings")] 
     [SerializeField] private float stuckDistThres = 0.2f;
     [SerializeField] private float stuckTimer = 2.0f;
@@ -315,7 +322,7 @@ public class EnemyPawn : NetworkBehaviour
         // Why: set before the first yield, so CheckStuck ignores calls from now on.
         isUnsticking = true;
 
-        anim.SetBool("IsWalk", false);
+        anim.SetBool(EnemyAnim.IsWalk, false);
         ToggleShadow(isVisible: false);
         // Why: from here the body is hidden on every client, and StopAll must know it.
         isHiddenByUnstuck = true;

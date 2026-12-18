@@ -18,7 +18,7 @@ public class PatrolState : BaseState
         base.Enter();
 
         body.SetMoveSpeed(false);
-        body.anim.SetBool("IsWalk", true);
+        body.anim.SetBool(EnemyAnim.IsWalk, true);
         isStuckInRoom = false;
 
         body.OnPlayerSpotted.AddListener(HandlePlayerSpotted);
@@ -99,7 +99,7 @@ public class PatrolState : BaseState
 
     public override void Exit()
     {
-        body.anim.SetBool("IsWalk", false);
+        body.anim.SetBool(EnemyAnim.IsWalk, false);
         body.OnPlayerSpotted.RemoveListener(HandlePlayerSpotted);
     }
 }
