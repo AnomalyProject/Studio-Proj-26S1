@@ -61,6 +61,10 @@ public class SteamSessionBridge : MonoBehaviour
     private Callback<GameOverlayActivated_t> overlayActivatedCallback;
     
     private CSteamID pendingHostLobbyId;
+
+    // Why: Steam picks a new lobby owner when the host leaves, so keep the host this client
+    // connected to. OnLobbyChatUpdate compares against it.
+    private CSteamID connectedHostSteamID;
     
 
     // steam callresults (one-shot for specific API calls)
@@ -294,6 +298,9 @@ public class SteamSessionBridge : MonoBehaviour
 
         joinStartupInProgress = false;
         isCreatingLobby = false;
+
+        // Why: forget the old host, so a late lobby update cannot end a new session.
+        connectedHostSteamID = new CSteamID();
         
         if (isInLobby)
         {
@@ -724,6 +731,7 @@ public class SteamSessionBridge : MonoBehaviour
         }
 
         steamTransport.address = hostSteamId.m_SteamID.ToString();
+        connectedHostSteamID = hostSteamId;
         
         if (joinStartupInProgress)
         {
@@ -917,7 +925,16 @@ public class SteamSessionBridge : MonoBehaviour
         if (changeType.HasFlag(EChatMemberStateChange.k_EChatMemberStateChangeLeft) ||
             changeType.HasFlag(EChatMemberStateChange.k_EChatMemberStateChangeDisconnected))
         {
-            Debug.Log($"[SteamBridge] {userName} left the Steam lobby");
+            Debug.Log($"[SteamBridge] {userName} left the Steam lobby ({changeType})");
+
+            // Why: the host closed the game or crashed, so its session-ending notice never came.
+            // Only Left: on Disconnected the host lost its connection to Steam, the session may
+            // still recover, and the reconnect timeout stays.
+            bool hostLeft = changeType.HasFlag(EChatMemberStateChange.k_EChatMemberStateChangeLeft) &&
+                            new CSteamID(callback.m_ulSteamIDLobby) == currentLobbyID &&
+                            connectedHostSteamID.IsValid() && changedUser == connectedHostSteamID;
+
+            if (hostLeft && SessionModeManager.Instance != null) SessionModeManager.Instance.HandleHostLeft();
         }
     }
 

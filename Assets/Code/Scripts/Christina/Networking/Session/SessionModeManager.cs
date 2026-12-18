@@ -22,6 +22,8 @@ public class SessionModeManager : MonoBehaviour
 
     private const float hostReadyTimeoutSeconds = 10f;
     private const float sessionReadyTimeoutSeconds = 5f;
+    // Why: how long the host waits for the clients to leave after its session-ending notice.
+    private const float hostLeaveNoticeSeconds = 2f;
     private const float devClientSpawnTimeoutSeconds = 15f;
     // because devtool is too fast for the system we've build and causes issues.
     private const float devClientStartupDelaySeconds = 1f; 
@@ -29,7 +31,6 @@ public class SessionModeManager : MonoBehaviour
     public string LastJoinFailureMessage { get; private set; }
 
     public string PendingLobbyPassword { get; set; }
-    private Coroutine hostLeftRoutine;
     
     private ulong devClientSteamID;
 
@@ -136,6 +137,21 @@ public class SessionModeManager : MonoBehaviour
             NetworkManager netManager = NetworkManager.main;
             if (netManager)
             {
+                // Why: tell the clients before the transport closes. PurrNet closes Steam
+                // connections without sending what is still queued, so the host waits until the
+                // clients leave on their own (that shows the notice arrived), at most 2 s.
+                if (netManager.isServer && netManager.playerCount > 1 && SessionManager.Instance != null)
+                {
+                    SessionManager.Instance.NotifySessionEnding();
+
+                    float noticeDeadline = Time.realtimeSinceStartup + hostLeaveNoticeSeconds;
+                    while (netManager && netManager.isServer && netManager.playerCount > 1 &&
+                           Time.realtimeSinceStartup < noticeDeadline)
+                    {
+                        yield return null;
+                    }
+                }
+
                 if (netManager.isServer) netManager.StopServer();
                 if (netManager.isClient) netManager.StopClient();
                 
@@ -839,12 +855,35 @@ public class SessionModeManager : MonoBehaviour
        // SessionEvents.InvokeHostMigrationStarted("Host left the lobby.");
     }
     
-    private IEnumerator HandleHostLeftRoutine()
+    // Why: the host ended the session (its notice) or left the Steam lobby (it closed the game
+    // or crashed). There is nothing to reconnect to, so leave now instead of after the reconnect
+    // timeout. No message on screen, as for the AFK kick.
+    public void HandleHostLeft()
     {
-        SessionEvents.InvokeHostMigrationStarted("Host left the lobby.");
-        yield return new WaitForSecondsRealtime(2f);
-        hostLeftRoutine = null;
-        ReturnToMenu();
+        if (currentMode != SessionMode.CoOpClient && currentMode != SessionMode.DevClient) return;
+        if (isLocallyInitiatedTeardown) return;
+
+        Debug.Log("[SessionModeManager] The host left. Returning to the menu.");
+
+        // Why: mark the teardown before the connection drops, so the reconnect service does not
+        // open "Reconnecting" during the fade.
+        isLocallyInitiatedTeardown = true;
+        OnLocalTeardownStarted?.Invoke();
+
+        StartCoroutine(HostLeftRoutine());
+    }
+
+    // Why: the same fade to black as the pause menu's Main Menu button, then the usual teardown.
+    private IEnumerator HostLeftRoutine()
+    {
+        BlackFadeManager fade = BlackFadeManager.Instance;
+        if (fade != null)
+        {
+            fade.FadeIn();
+            yield return new WaitForSecondsRealtime(fade.TransitionTime);
+        }
+
+        yield return StartCoroutine(ReturnToMenuRoutine());
     }
 
 }

@@ -1049,6 +1049,25 @@ public class SessionManager : NetworkBehaviour, IPlayerEvents
         Debug.Log($"[SessionManager] [Client] Player left: SteamID {steamID} (Reason: {reason})");
     }
 
+    // Why: the host used to stop the server without a word, so clients saw a plain drop and sat
+    // on "Reconnecting" for the whole reconnect timeout (30 s). Server only: the network rules
+    // do not let clients send ObserversRpcs.
+    public void NotifySessionEnding()
+    {
+        if (!isServer || !isSpawned) return;
+        OnSessionEnding_Client();
+    }
+
+    // Why: the host receives its own ObserversRpcs too, and it is already tearing down.
+    [ObserversRpc]
+    private void OnSessionEnding_Client()
+    {
+        if (isServer) return;
+
+        Debug.Log("[SessionManager] [Client] The host is ending the session.");
+        if (SessionModeManager.Instance != null) SessionModeManager.Instance.HandleHostLeft();
+    }
+
     /// <summary>
     /// Server-to-all-clients broadcast: notifies clients that session data changed
     /// (ready state toggled, settings updated). Clients

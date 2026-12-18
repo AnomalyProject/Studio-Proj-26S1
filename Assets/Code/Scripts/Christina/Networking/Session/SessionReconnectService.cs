@@ -222,10 +222,17 @@ public class SessionReconnectService : MonoBehaviour, IReconnect
     
     private void ResetReconnectState()
     {
+        // Why: a teardown can start while "Reconnecting" is up, e.g. when the host leaves the
+        // Steam lobby. Close the overlay, otherwise its countdown keeps running over the menu
+        // and sends the player back to the menu again at zero.
+        bool overlayWasOpen = isWaitingToReconnect;
+
         IsAfk = false;
         isWaitingToReconnect = false;
         wasConnected = false;
         StopReconnectRoutine();
+
+        if (overlayWasOpen) OnReconnectFailed?.Invoke("The session ended.");
     }
     
     private void HandleHostMigrationStarted(string message)
