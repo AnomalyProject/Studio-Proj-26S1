@@ -34,6 +34,9 @@ public class LureItem : NoiseEmitter
     [SerializeField] private float lightDimSpeed = 5f;
     private Material blinkingMat;
     private int EMISSION_COLOR_ID = Shader.PropertyToID("_EmissionColor");
+
+    // Why: every pulse alerts the Stalker again, but the distraction is reported once per lure.
+    private bool distractionReported;
     #endregion
 
     #region Unity Lifecycle
@@ -92,6 +95,23 @@ public class LureItem : NoiseEmitter
     }
 
     public void OpenBlinker() => blinkingMat.SetColor(EMISSION_COLOR_ID, Color.red);
+
+    /// <summary>
+    /// Server-only. Called by <see cref="EnemyBrain"/> when this lure distracts the Stalker.
+    /// Every PC hears it once; the PC of the player who placed the lure (its owner) earns the achievement.
+    /// </summary>
+    public void ReportDistraction()
+    {
+        if (!isServer || distractionReported) return;
+        distractionReported = true;
+        Distracted_ObserversRpc();
+    }
+
+    [ObserversRpc]
+    private void Distracted_ObserversRpc()
+    {
+        if (isOwner) AchievementTracker.StalkerLured();
+    }
 
     /// <summary>Cancels all invocations and destroys this networked GameObject.</summary>
     private IEnumerator StopLure()

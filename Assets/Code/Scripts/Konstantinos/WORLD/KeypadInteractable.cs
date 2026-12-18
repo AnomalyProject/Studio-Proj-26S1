@@ -34,6 +34,10 @@ public class KeypadInteractable : NetworkBehaviour
     private string requiredPassword;
     private SyncVar<string> currentInput = new SyncVar<string>(ownerAuth: false); // sync var to display changes on all clients
 
+    // Server only: the players who typed a digit of the code being entered. Cleared by Clear,
+    // a wrong code and a new password.
+    private readonly HashSet<PlayerID> typedBy = new HashSet<PlayerID>();
+
     // read-only access
     public string RequiredInput => requiredPassword;
     public string CurrentInput => currentInput.value;
@@ -76,6 +80,7 @@ public class KeypadInteractable : NetworkBehaviour
     public void GenerateNewPassword()
     {
         if (!isServer) return;
+        typedBy.Clear();
         char[] digits = new char[maxDigits]; // create a new array with the size of maxDigits
 
         // Populate list with all possible glyphs (0-15) for random selection
@@ -135,11 +140,12 @@ public class KeypadInteractable : NetworkBehaviour
 
 
     [ServerRpc(requireOwnership: false)]
-    public void PressDigit(int digit)
+    public void PressDigit(int digit, RPCInfo info = default)
     {
         if (digit == -1)  //clear
         {
             currentInput.value = "";
+            typedBy.Clear();
             NotifyClear();
             return;
         }
@@ -150,6 +156,7 @@ public class KeypadInteractable : NetworkBehaviour
         if (currentInput.value.Length >= maxDigits) return;
 
         currentInput.value += digit.ToString();
+        typedBy.Add(info.sender);
         NotifyInputChange(currentInput.value);
 
         if (currentInput.value.Length == maxDigits)
@@ -164,13 +171,19 @@ public class KeypadInteractable : NetworkBehaviour
         if (currentInput.value == requiredPassword)
         {
             NotifyAccessGranted();
+            // Why: only the server knows who typed the code, so it tells each of them for the achievement.
+            foreach (PlayerID player in typedBy) CodeEntered_TargetRpc(player);
         }
         else
         {
             currentInput.value = "";
             NotifyAccessDenied();
         }
+        typedBy.Clear();
     }
+
+    [TargetRpc]
+    private void CodeEntered_TargetRpc(PlayerID target) => AchievementTracker.KeypadCodeEntered();
 
     // Status RPCs
     [ObserversRpc(bufferLast: true)]

@@ -157,6 +157,7 @@ public class EnemyBrain : NetworkBehaviour, IAlertable
         if (alertedBy.GetComponent<LureItem>())
         {
             ChangeState(StateID.Distaracted, alertedBy.transform);
+            alertedBy.GetComponent<LureItem>().ReportDistraction();
         }
         else if (alertedBy.GetComponent<PlayerBody>())
         {

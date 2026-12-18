@@ -8,8 +8,11 @@ using UnityEngine.SceneManagement;
 // It listens to events the game already has (Almanac opened, the tutorial's Void hour, items used, and
 // GameManager's run and Void events), and a few game scripts report the rest through the static methods
 // below: ducks (CollectibleInteractable), Almanac finds (AlmanacDiscovery), shoves (ShoveComponent), the
-// Iron Maiden (IronMaidenTrap) and the Stalker's catches (EnemyPawn).
-// Each PC decides for its own player from events that every PC already gets, so nothing new goes over the network.
+// Iron Maiden (IronMaidenTrap), the Stalker's catches (EnemyPawn), Duckhorn stuns (DuckhornGadget),
+// Lure Beacon distractions (LureItem) and keypad codes (KeypadInteractable).
+// Each PC decides for its own player from events that every PC already gets. Only a stun, a distraction
+// and a keypad code are known to the server alone, so those scripts send a short message for them.
+// In the tutorial only the tutorial's own achievements count; every other one comes from the levels.
 public sealed class AchievementTracker : MonoBehaviour
 {
     // Farthest distance at which another player counts as being in a photo.
@@ -43,6 +46,9 @@ public sealed class AchievementTracker : MonoBehaviour
     static List<HashSet<string>> mapAnomalyIds;
 
     static AchievementTracker instance;
+
+    // The tutorial being played, if any. Unity reports it as null once its scene has unloaded.
+    static TutorialManager currentTutorial;
 
     bool savedProgressChecked;
     PlayerBody localBody;
@@ -79,6 +85,7 @@ public sealed class AchievementTracker : MonoBehaviour
     {
         mapAnomalyIds = null;
         instance = null;
+        currentTutorial = null;
     }
 
     void Awake()
@@ -161,6 +168,20 @@ public sealed class AchievementTracker : MonoBehaviour
         if (trap != null && me != null && IsInsideTrap(trap, me)) SteamAchievements.Unlock(SteamAchievements.IronMaiden);
     }
 
+    // DuckhornGadget: a honk by the local player stunned the Stalker.
+    public static void StalkerStunned() => SteamAchievements.Unlock(SteamAchievements.StalkerStun);
+
+    // LureItem: a Lure Beacon the local player placed drew the Stalker to it.
+    public static void StalkerLured() => SteamAchievements.Unlock(SteamAchievements.LureStalker);
+
+    // KeypadInteractable: the local player typed a digit of a code that opened a door.
+    public static void KeypadCodeEntered()
+    {
+        // Why: the tutorial's Void has a keypad too, and outside its own achievements the tutorial does not count.
+        if (currentTutorial != null) return;
+        SteamAchievements.Unlock(SteamAchievements.KeypadDoor);
+    }
+
     // EnemyPawn: the Stalker caught a player and sent them to a respawn point. Every PC gets this.
     public static void StalkerCaught(PlayerBody player)
     {
@@ -181,8 +202,11 @@ public sealed class AchievementTracker : MonoBehaviour
 
     // Why: the tutorial's Void timer (TutorialManager.voidTimeLimit, one hour) runs out only if the
     // player stays in the Void the whole time.
-    static void OnTutorialStarted(TutorialManager tutorial) =>
+    static void OnTutorialStarted(TutorialManager tutorial)
+    {
+        currentTutorial = tutorial;
         tutorial.OnVoidTimerExpired.AddListener(() => SteamAchievements.Unlock(SteamAchievements.TutorialVoidHour));
+    }
 
     void OnLocalPlayerSpawned(PlayerBody body)
     {

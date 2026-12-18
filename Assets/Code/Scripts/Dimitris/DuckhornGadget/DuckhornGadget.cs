@@ -55,13 +55,14 @@ public class DuckhornGadget : PlayerItem , IInteractable<PlayerBody>
     [ServerRpc]
     private void Use_ServerRpc()
     {
-        ApplyStun_Server();
-        PlayUsedFeedback_ObserversRpc();
+        bool stunnedSomething = ApplyStun_Server();
+        PlayUsedFeedback_ObserversRpc(stunnedSomething);
     }
 
-    private void ApplyStun_Server()
+    // Returns whether anything was stunned. Only the Stalker can be (StalkerStunnable).
+    private bool ApplyStun_Server()
     {
-        if (!isServer) return;
+        if (!isServer) return false;
 
         Collider[] hits = Physics.OverlapSphere( transform.position, stunRadius,stunLayerMask );
         // Prevent duplicate stun targets
@@ -85,16 +86,21 @@ public class DuckhornGadget : PlayerItem , IInteractable<PlayerBody>
         {
             target.Stun(durationSeconds);
         }
+        return affectedTargets.Count > 0;
     }
 
     [ObserversRpc]
-    private void PlayUsedFeedback_ObserversRpc()
+    private void PlayUsedFeedback_ObserversRpc(bool stunnedSomething)
     {
         // Trigger visuals/audio for all clients , event call
         onUsed?.Invoke();
 
         if (audioSource != null && useClip != null)
             audioSource.PlayOneShot(useClip);
+
+        // Why: only the server knows whether the honk reached the Stalker, and the achievement
+        // goes to the player holding this Duckhorn, whose PC owns it.
+        if (stunnedSomething && isOwner) AchievementTracker.StalkerStunned();
     }
 
 #if UNITY_EDITOR
