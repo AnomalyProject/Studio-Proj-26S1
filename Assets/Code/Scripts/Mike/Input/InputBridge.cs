@@ -58,8 +58,10 @@ public static class InputBridge
     private static Dictionary<InputContext, MapCursorPair> contextMap;
     public static bool isLocked { get; private set; } = false;
     public static float Sensitivity { get; private set; } = PlayerPrefs.GetFloat(nameof(Sensitivity), defaultValue: 0.7f);
-    public static bool invertX { get; private set; } = bool.Parse(PlayerPrefs.GetString(nameof(invertX), defaultValue: "false"));
-    public static bool invertY { get; private set; } = bool.Parse(PlayerPrefs.GetString(nameof(invertY), defaultValue: "false"));
+    // Why: bool.Parse threw on a bad stored value (empty, "1"). A throw in a static initializer
+    // breaks the whole InputBridge type, so no input worked until a restart.
+    public static bool invertX { get; private set; } = GetBoolPref(nameof(invertX));
+    public static bool invertY { get; private set; } = GetBoolPref(nameof(invertY));
     #endregion
 
     #region Exposed Methods
@@ -135,6 +137,10 @@ public static class InputBridge
     #endregion
 
     #region Helpers
+    // Why: a missing or broken value reads as false instead of throwing.
+    private static bool GetBoolPref(string key) =>
+        bool.TryParse(PlayerPrefs.GetString(key, "false"), out bool value) && value;
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void Init()
     {

@@ -46,6 +46,8 @@ public class SettingsManager : MonoBehaviour
     [SerializeField] TMP_Dropdown qualityDropdown;
     [SerializeField] Toggle vSyncToggle;
     [SerializeField] Toggle fullscreenToggle;
+    // Why: frame cap used while V-Sync is off. Its options come from frameCapOptions.
+    [SerializeField] TMP_Dropdown frameCapDropdown;
 
     // Controls
     [SerializeField] Slider lookSensitivitySlider;
@@ -65,6 +67,13 @@ public class SettingsManager : MonoBehaviour
     // Graphics 
     private int resolutionValue, qualityValue;
     private bool vSync, fullscreen;
+
+    // Why: with V-Sync off nothing limited the frame rate, so menus ran as fast as the GPU could.
+    // -1 means no cap. The default, index 3, is 144 FPS.
+    private static readonly int[] frameCapOptions = { 30, 60, 120, 144, 240, -1 };
+    private const int DefaultFrameCapIndex = 3;
+    private const string FrameCapKey = "FrameCap";
+    private int frameCapIndex = DefaultFrameCapIndex;
 
     // Why: dropdown indices must always point into the same array. Screen.resolutions can change
     // at runtime (monitor or driver change), so it is read once per initialization.
@@ -88,34 +97,37 @@ public class SettingsManager : MonoBehaviour
         }
 
         Instance = this;
-        InputBridge.OnContextChanged += OnContextChanged;
-        if (InputBridge.CurrentContext == InputBridge.InputContext.UI) OnContextChanged(InputBridge.CurrentContext);
         allDropdowns = GetComponentsInChildren<TMP_Dropdown>(true);
 
         DontDestroyOnLoad(gameObject);
     }
 
-    private void OnDestroy() => InputBridge.OnContextChanged -= OnContextChanged;
-
-    private void OnContextChanged(InputBridge.InputContext context)
+    // Why: subscribe once for the object's lifetime. The handlers were added on every UI context
+    // event and removed one copy at a time, so copies could pile up and one RB press skip two tabs.
+    private void OnEnable()
     {
-        if (context == InputBridge.InputContext.UI)
-        {
-            InputBridge.Actions.UI.Next.started += OnNext;
-            InputBridge.Actions.UI.Previous.started += OnPrevious;
-            InputBridge.Actions.UI.Cancel.started += OnCancel;
-        }
-        else
-        {
-            InputBridge.Actions.UI.Next.started -= OnNext;
-            InputBridge.Actions.UI.Previous.started -= OnPrevious;
-            InputBridge.Actions.UI.Cancel.started -= OnCancel;
-        }
+        InputBridge.Actions.UI.Next.started += OnNext;
+        InputBridge.Actions.UI.Previous.started += OnPrevious;
+        InputBridge.Actions.UI.Cancel.started += OnCancel;
     }
+
+    private void OnDisable()
+    {
+        InputBridge.Actions.UI.Next.started -= OnNext;
+        InputBridge.Actions.UI.Previous.started -= OnPrevious;
+        InputBridge.Actions.UI.Cancel.started -= OnCancel;
+    }
+
+    // Why: replaces the old context subscription. Only the live instance reacts, only while the
+    // settings are open and UI is the active input context.
+    private bool CanHandleUIInput() =>
+        Instance == this &&
+        settingsCanvas.gameObject.activeInHierarchy &&
+        InputBridge.CurrentContext == InputBridge.InputContext.UI;
 
     private void OnCancel(InputAction.CallbackContext context)
     {
-        if (!settingsCanvas.gameObject.activeInHierarchy || allDropdowns.Any(d => d.IsExpanded)) return;
+        if (!CanHandleUIInput() || allDropdowns.Any(d => d.IsExpanded)) return;
         Close();
     }
 
@@ -136,6 +148,8 @@ public class SettingsManager : MonoBehaviour
         RunInitStep(InitializeResolution);
         RunInitStep(InitializeQuality);
         RunInitStep(InitializeVSync);
+        // Why: the frame cap depends on the V-Sync value, so it runs right after it.
+        RunInitStep(InitializeFrameCap);
         RunInitStep(InitializeFullscreen);
         RunInitStep(InitializeControls);
         RunInitStep(InitializeAccessibility);
@@ -169,11 +183,18 @@ public class SettingsManager : MonoBehaviour
         if (PlayerPrefs.HasKey("SFX Volume")) SFXVolume = PlayerPrefs.GetFloat("SFX Volume");
         if (PlayerPrefs.HasKey("UI Volume")) UIVolume = PlayerPrefs.GetFloat("UI Volume");
 
-        // Apply the values on the Sliders (OnValueChanged gets called)
-        masterVolumeSlider.value = masterVolume;
-        musicVolumeSlider.value = musicVolume;
-        SFXVolumeSlider.value = SFXVolume;
-        UIVolumeSlider.value = UIVolume;
+        // Why: slider.value fires OnValueChanged only when the value changes, so a saved value equal
+        // to the slider's starting value never reached the mixer (a saved Master 0.1 played at full
+        // volume). Set the sliders silently and apply every value directly.
+        masterVolumeSlider.SetValueWithoutNotify(masterVolume);
+        musicVolumeSlider.SetValueWithoutNotify(musicVolume);
+        SFXVolumeSlider.SetValueWithoutNotify(SFXVolume);
+        UIVolumeSlider.SetValueWithoutNotify(UIVolume);
+
+        OnMasterVolumeChanged(masterVolume);
+        OnMusicVolumeChanged(musicVolume);
+        OnSFXVolumeChanged(SFXVolume);
+        OnUIVolumeChanged(UIVolume);
     }
 
     void InitializeResolution()
@@ -244,9 +265,23 @@ public class SettingsManager : MonoBehaviour
 
     void InitializeVSync()
     {
-        vSync = GetBoolPref("V-Sync", false);
+        // Why: on by default. A first launch with V-Sync off and no frame cap rendered as many
+        // frames as the GPU could. Players who already saved a choice keep it.
+        vSync = GetBoolPref("V-Sync", true);
         vSyncToggle.isOn = vSync;
         ToggleVSync(vSync);
+    }
+
+    // Why: restores the saved cap. The options are built from frameCapOptions, so the list and the
+    // values can't disagree; an index saved by another version is clamped into range.
+    void InitializeFrameCap()
+    {
+        frameCapDropdown.ClearOptions();
+        frameCapDropdown.AddOptions(frameCapOptions.Select(fps => fps > 0 ? fps.ToString() : "Unlimited").ToList());
+        frameCapIndex = Mathf.Clamp(PlayerPrefs.GetInt(FrameCapKey, DefaultFrameCapIndex), 0, frameCapOptions.Length - 1);
+        frameCapDropdown.SetValueWithoutNotify(frameCapIndex);
+        frameCapDropdown.RefreshShownValue();
+        ApplyFrameLimit();
     }
 
     void InitializeFullscreen()
@@ -304,6 +339,8 @@ public class SettingsManager : MonoBehaviour
     // Static method, closes canvas, SettingsManager.Close()
     public static void Close()
     {
+        bool wasOpen = IsOpen;
+
         Instance?.settingsCanvas.gameObject.SetActive(false);
         IsOpen = false;
         EventSystem.current.SetSelectedGameObject(null);
@@ -313,6 +350,10 @@ public class SettingsManager : MonoBehaviour
         {
             Instance.SelectCategory(0);
         }
+
+        // Why: Unity writes PlayerPrefs to disk only on a clean quit, so after a crash or a killed
+        // process the changed settings were lost. Save once when the open menu closes.
+        if (wasOpen) PlayerPrefs.Save();
     }
 
     public static bool IsOpen { get; private set; }
@@ -389,13 +430,15 @@ public class SettingsManager : MonoBehaviour
 
     private void OnNext(InputAction.CallbackContext ctx)
     {
-        if (!ctx.started) return;
+        // Why: the handler stays subscribed, so it checks the state itself.
+        if (!ctx.started || !CanHandleUIInput()) return;
         NextCategory();
     }
 
     private void OnPrevious(InputAction.CallbackContext ctx)
     {
-        if (!ctx.started) return;
+        // Why: same check as OnNext.
+        if (!ctx.started || !CanHandleUIInput()) return;
         PreviousCategory();
     }
 
@@ -469,6 +512,10 @@ public class SettingsManager : MonoBehaviour
     {
         qualityValue = value;
         QualitySettings.SetQualityLevel(qualityValue, true);
+        // Why: SetQualityLevel loads the level's own V-Sync value (1 in the file, and the vSyncCount
+        // setter writes into the active level), so a quality change turned V-Sync on or off behind
+        // the toggle. Re-apply the player's choice.
+        ApplyFrameLimit();
         Debug.Log($"[SettingsManager] Quality changed to {QualitySettings.names[qualityValue]}");
         PlayerPrefs.SetInt("Quality", qualityValue);
     }
@@ -479,10 +526,53 @@ public class SettingsManager : MonoBehaviour
 
         Debug.Log($"[SettingsManager] V-Sync changed to {vSync}");
 
-        if (value) QualitySettings.vSyncCount = 1;
-        else QualitySettings.vSyncCount = 0;
+        // Why: V-Sync and the frame cap are set together, in one place.
+        ApplyFrameLimit();
 
         PlayerPrefs.SetString("V-Sync", vSync.ToString());
+    }
+
+    // Why: called by the Frame Cap dropdown (On Value Changed, dynamic int).
+    public void OnFrameCapChanged(int index)
+    {
+        frameCapIndex = Mathf.Clamp(index, 0, frameCapOptions.Length - 1);
+        Debug.Log($"[SettingsManager] Frame cap changed to {frameCapOptions[frameCapIndex]}");
+        ApplyFrameLimit();
+        PlayerPrefs.SetInt(FrameCapKey, frameCapIndex);
+    }
+
+    // Why: with V-Sync on the display paces the frames and Unity ignores targetFrameRate on desktop,
+    // so the cap applies only with V-Sync off. The dropdown is greyed out meanwhile.
+    private void ApplyFrameLimit()
+    {
+        QualitySettings.vSyncCount = vSync ? 1 : 0;
+        Application.targetFrameRate = vSync ? -1 : frameCapOptions[frameCapIndex];
+
+        if (frameCapDropdown == null) return;
+        frameCapDropdown.interactable = !vSync;
+        UpdateFrameCapNavigation();
+    }
+
+    // Why: the main menu gives these rows explicit gamepad links (V-Sync down to Full Screen).
+    // Route them through Frame Cap only while it can be used, so the selection never lands on a
+    // greyed-out control. Automatic navigation skips it by itself.
+    private void UpdateFrameCapNavigation()
+    {
+        bool capUsable = frameCapDropdown.interactable;
+
+        Navigation nav = vSyncToggle.navigation;
+        if (nav.mode == Navigation.Mode.Explicit)
+        {
+            nav.selectOnDown = capUsable ? frameCapDropdown : fullscreenToggle;
+            vSyncToggle.navigation = nav;
+        }
+
+        nav = fullscreenToggle.navigation;
+        if (nav.mode == Navigation.Mode.Explicit)
+        {
+            nav.selectOnUp = capUsable ? frameCapDropdown : vSyncToggle;
+            fullscreenToggle.navigation = nav;
+        }
     }
 
     public void ToggleFullscreen(bool value)
