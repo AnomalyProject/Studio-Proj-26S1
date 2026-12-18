@@ -21,6 +21,7 @@ public class CollectibleInteractable : MonoBehaviour, IInteractable<PlayerBody>
     public async Task<bool> TryInteract(PlayerBody interactor)
     {
         RefrenceManager.CurrentSave.collectiblesGathered.Add(collectibleData.ID);
+        AchievementTracker.CollectibleGathered(collectibleData);
         onDisableEffects.Invoke();
         onCollected.Invoke();
         await Task.Run(() => SaveSystem.QuickSave(RefrenceManager.CurrentSave));

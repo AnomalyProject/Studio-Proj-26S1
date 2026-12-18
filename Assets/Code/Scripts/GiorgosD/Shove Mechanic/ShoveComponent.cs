@@ -93,6 +93,7 @@ public class ShoveComponent : NetworkBehaviour
                 float sideFactor = Mathf.Abs(Mathf.Sin(angle * Mathf.Deg2Rad));
                 float finalForce = shoveForce * Mathf.Lerp(0.5f, 1f, sideFactor);
                 PushPlayer(target, pushDir * finalForce);
+                AchievementTracker.ShoveLanded(this);
 
                 StartCoroutine(CooldownShove());
 

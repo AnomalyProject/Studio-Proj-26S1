@@ -33,6 +33,7 @@ public class IronMaidenTrap : MonoBehaviour
         isPlayerInside = true;
         CloseDoors();
         trapCoroutine = StartCoroutine(OpenDoors());
+        AchievementTracker.IronMaidenClosed(this);
     }
 
     // Why: when the anomaly is switched off while a player is trapped (the round changes at that

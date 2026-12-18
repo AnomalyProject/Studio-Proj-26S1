@@ -18,6 +18,7 @@ public class AlmanacDiscovery : MonoBehaviour
         if (RefrenceManager.CurrentSave.almanacEntries.TryAdd(entry.ID, false))
         {
             SaveSystem.QuickSave(RefrenceManager.CurrentSave);
+            AchievementTracker.AlmanacEntryDiscovered(entry);
         }
     }
 }
