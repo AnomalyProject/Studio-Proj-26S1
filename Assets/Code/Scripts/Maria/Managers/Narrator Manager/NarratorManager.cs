@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 /// <summary>
 /// Singleton. Manages playback of narrator lines in response to gameplay events.
@@ -25,6 +26,11 @@ public class NarratorManager : MonoBehaviour
     // in-memory set drifting out of sync with the save data before a QuickSave.
     private HashSet<string> FiredIDs => RefrenceManager.CurrentSave.narratorFiredIDs;
     private HashSet<string> IgnoredIDs = new();
+
+    // Why: BUG-M4. The voice clips started since the last stop, so StopAndClear can stop them on the
+    // AudioManager (a voice can outlast its subtitles), and the frame the current line began.
+    private readonly HashSet<AudioClip> startedVoiceClips = new();
+    private int currentLineStartFrame = -1;
     #endregion
 
     #region Unity Lifecycle
@@ -39,6 +45,23 @@ public class NarratorManager : MonoBehaviour
         DontDestroyOnLoad(gameObject);
         // No load call needed here — RefrenceManager.LoadLastSave() runs at
         // AfterAssembliesLoaded, which is guaranteed to fire before any scene Awake.
+    }
+
+    private void OnEnable() => SceneManager.sceneLoaded += OnSceneLoaded;
+    private void OnDisable() => SceneManager.sceneLoaded -= OnSceneLoaded;
+
+    private void Start()
+    {
+        // Why: BUG-M4. Every way back to the menu (pause menu, host left, kick, tutorial end) starts
+        // with this event, so the line stops with the fade to black, not later in the menu.
+        if (Instance == this && SessionModeManager.Instance != null)
+            SessionModeManager.Instance.OnLocalTeardownStarted += StopAndClear;
+    }
+
+    private void OnDestroy()
+    {
+        if (Instance == this && SessionModeManager.Instance != null)
+            SessionModeManager.Instance.OnLocalTeardownStarted -= StopAndClear;
     }
     #endregion
 
@@ -138,6 +161,28 @@ public class NarratorManager : MonoBehaviour
     {
         if (!IgnoredIDs.Contains(entry.TriggerID)) IgnoredIDs.Add(entry.TriggerID);
     }
+
+    /// <summary>
+    /// Stops the current line at once (voice and subtitles) and drops the queued lines, without
+    /// running their onFinished callbacks. Called when the local session tears down and when a
+    /// scene replaces the current one.
+    /// </summary>
+    public void StopAndClear()
+    {
+        // Why: BUG-M4. This manager, the SubtitleManager and the AudioManager live on
+        // DontDestroyOnLoad, so a line and every queued one kept playing in the next scene or the menu.
+        int queued = queuedEntries.Count;
+        bool wasPlaying = isPlaying;
+        queuedEntries.Clear();
+        isPlaying = false;
+
+        if (SubtitleManager.Instance != null) SubtitleManager.Instance.StopImmediately();
+        if (AudioManager.Instance != null)
+            foreach (AudioClip clip in startedVoiceClips) AudioManager.Instance.StopUI(clip);
+        startedVoiceClips.Clear();
+
+        if (wasPlaying || queued > 0) Debug.Log($"[NarratorManager] Stopped the current line and {queued} queued.");
+    }
     #endregion
 
     #region Private Methods
@@ -145,6 +190,7 @@ public class NarratorManager : MonoBehaviour
     private void PlayEntry(NarrationEntry entry, Action onFinished, bool triggerOnceRequested)
     {
         isPlaying = true;
+        currentLineStartFrame = Time.frameCount;
 
         if (entry.FirstTimeOnly)
         {
@@ -175,7 +221,11 @@ public class NarratorManager : MonoBehaviour
 
         if (entry.VoiceClip != null)
         {
-            if (AudioManager.Instance != null) AudioManager.Instance.PlayUI(entry.VoiceClip);
+            if (AudioManager.Instance != null)
+            {
+                AudioManager.Instance.PlayUI(entry.VoiceClip);
+                startedVoiceClips.Add(entry.VoiceClip);
+            }
             else Debug.LogWarning("[NarratorManager] AudioManager instance not found — cannot play voice clip.");
         }
     }
@@ -190,6 +240,19 @@ public class NarratorManager : MonoBehaviour
             // Play the dequeued entry and pass along its trigger-once request and callback
             PlayEntry(item.entry, item.callback, item.triggerOnceRequested);
         }
+    }
+
+    private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        // Why: BUG-M4. Maps load additively inside a run and keep the line. A Single load replaces
+        // the whole scene (lobby, run, tutorial, menu, credits), so the old line stops there.
+        if (Instance != this || mode != LoadSceneMode.Single) return;
+
+        // Why: sceneLoaded fires after the new scene's Awake and OnEnable, so a line that started in
+        // this same frame belongs to the new scene.
+        if (isPlaying && currentLineStartFrame == Time.frameCount) return;
+
+        StopAndClear();
     }
     #endregion
 }

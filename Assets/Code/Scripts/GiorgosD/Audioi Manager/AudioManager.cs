@@ -225,6 +225,16 @@ public class AudioManager : MonoBehaviour
     public void PlayUI(AudioClip clip) => PlaySound(clip, uiGroup, uiPool);
 
     /// <summary>
+    /// Stops every UI source that is playing the given clip (the narrator's voice on a scene change).
+    /// </summary>
+    public void StopUI(AudioClip clip)
+    {
+        if (clip == null) return;
+        foreach (AudioSource source in uiPool)
+            if (source != null && source.isPlaying && source.clip == clip) source.Stop();
+    }
+
+    /// <summary>
     /// Plays the given audio clip.
     /// </summary>
     /// <param name="clip"></param>

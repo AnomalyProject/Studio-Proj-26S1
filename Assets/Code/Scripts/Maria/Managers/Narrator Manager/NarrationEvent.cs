@@ -40,6 +40,12 @@ public class NarrationEvent : MonoBehaviour
     #endregion
 
     #region Private Method
-    private void OnNarrationFinsihed() => onNarrationFinished?.Invoke();
+    private void OnNarrationFinsihed()
+    {
+        // Why: BUG-M4. The line can outlive this object (its map unloaded, or it was destroyed);
+        // then its UnityEvent must not run on the listeners of a gone object.
+        if (this == null) return;
+        onNarrationFinished?.Invoke();
+    }
     #endregion
 }

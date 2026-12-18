@@ -78,6 +78,19 @@ public class SubtitleManager : MonoBehaviour
 
         StartCoroutine(FadeOut(onComplete));
     }
+
+    /// <summary>
+    /// Stops the current sequence and hides the panel at once, without a fade and without the
+    /// onComplete callback. Used when the narrator stops a line on a scene change.
+    /// </summary>
+    public void StopImmediately()
+    {
+        // Why: BUG-M4. StopAllCoroutines also ends a running fade, whose onComplete would start the next line.
+        StopAllCoroutines();
+        currentRoutine = null;
+        if (canvasGroup != null) canvasGroup.alpha = 0f;
+        if (panel != null) panel.SetActive(false);
+    }
     #endregion
 
     #region Private Methods
@@ -92,7 +105,9 @@ public class SubtitleManager : MonoBehaviour
         // Show panel
         if (panel != null) panel.SetActive(true);
 
-        float elapsed = 0f;
+        // Why: BUG-M4. Time since the line began, as the voice counts it. The old elapsed counter
+        // stopped during the fade-in below, so every later cue came one fade-in (0.2 s) late.
+        float startTime = Time.time;
         int index = 0;
         bool panelVisible = false;
 
@@ -105,9 +120,8 @@ public class SubtitleManager : MonoBehaviour
             SubtitleEntry cue = sorted[index];
 
             // Wait until this cue's timestamp is reached
-            if (elapsed < cue.TimeStamp)
+            if (Time.time - startTime < cue.TimeStamp)
             {
-                elapsed += Time.deltaTime;
                 yield return null;
                 continue;
             }
@@ -124,7 +138,6 @@ public class SubtitleManager : MonoBehaviour
 
             index++;
             yield return null;
-            elapsed += Time.deltaTime;
         }
 
         // All cues shown — wait for finalSubOffset then fade out

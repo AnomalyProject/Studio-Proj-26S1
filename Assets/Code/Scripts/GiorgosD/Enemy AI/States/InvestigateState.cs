@@ -13,6 +13,14 @@ public class InvestigateState : BaseState
     {
         base.Enter();
 
+        // Why: AI-M7. TargetPos can be a destroyed transform (a player who left); reading its
+        // position threw here, after IsRun was already set. Idle, like Alert and Chase without a target.
+        if (brain.TargetPos == null)
+        {
+            brain.ChangeState(EnemyBrain.StateID.Idle);
+            return;
+        }
+
         body.SetMoveSpeed(true);
         body.anim.SetBool(EnemyAnim.IsRun, true);
 
