@@ -714,6 +714,7 @@ public class EnemyPawn : NetworkBehaviour
     public void InvokeAttacked(PlayerBody player)
     { 
         OnPlayerAttacked?.Invoke(player);
+        AchievementTracker.StalkerCaught(player);
     }
     #endregion
     

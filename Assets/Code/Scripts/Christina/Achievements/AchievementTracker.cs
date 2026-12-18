@@ -5,14 +5,18 @@ using UnityEngine.Events;
 using UnityEngine.SceneManagement;
 
 // Decides when the player at this PC earns a Steam achievement, and unlocks it through SteamAchievements.
-// It listens to events the game already has (Almanac opened, the tutorial's Void hour, items used),
-// and a few game scripts report the rest through the static methods below: ducks (CollectibleInteractable),
-// Almanac finds (AlmanacDiscovery), shoves (ShoveComponent) and the Iron Maiden (IronMaidenTrap).
-// Every check is about the local player only, so nothing goes over the network.
+// It listens to events the game already has (Almanac opened, the tutorial's Void hour, items used, and
+// GameManager's run and Void events), and a few game scripts report the rest through the static methods
+// below: ducks (CollectibleInteractable), Almanac finds (AlmanacDiscovery), shoves (ShoveComponent), the
+// Iron Maiden (IronMaidenTrap) and the Stalker's catches (EnemyPawn).
+// Each PC decides for its own player from events that every PC already gets, so nothing new goes over the network.
 public sealed class AchievementTracker : MonoBehaviour
 {
     // Farthest distance at which another player counts as being in a photo.
     const float PhotoMaxDistance = 20f;
+
+    // Seconds on the Void timer below which leaving The Void counts as under a minute.
+    const int VoidQuickEscapeSeconds = 60;
 
     // Duck collectibles by CollectibleSO.ID (the asset's GUID, which the save keeps), and their achievements.
     static readonly Dictionary<string, string> duckAchievements = new()
@@ -38,9 +42,27 @@ public sealed class AchievementTracker : MonoBehaviour
     };
     static List<HashSet<string>> mapAnomalyIds;
 
+    static AchievementTracker instance;
+
     bool savedProgressChecked;
     PlayerBody localBody;
     PlayerInventory localInventory;
+
+    // The run being played: from the lobby elevator (or "play again" in the Win Room) to the Win Room.
+    GameManager game;
+    SessionReconnectService reconnectService;
+    bool runActive;
+    bool runSeenWhole;        // false once this PC lost its connection during the run
+    int runProgress;          // correct decisions so far
+    bool runHadWrongDecision;
+    bool runUsedDetector;     // the local player finished a scan with the Anomaly Detector
+    int runMostPlayers;
+
+    // The team's current visit to The Void, GameManager's punishment room.
+    bool inVoid;
+    bool voidSeenWhole;
+    int voidSeconds;          // seconds on the Void timer, one per tick
+    bool voidHadCatch;        // the Stalker caught someone during this visit
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Create()
@@ -51,17 +73,24 @@ public sealed class AchievementTracker : MonoBehaviour
         go.AddComponent<AchievementTracker>();
     }
 
-    // Why: domain reload is off in the Editor, so the Almanac lists would carry over from the last Play session.
+    // Why: domain reload is off in the Editor, so statics would carry over from the last Play session.
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() => mapAnomalyIds = null;
+    static void ResetStatics()
+    {
+        mapAnomalyIds = null;
+        instance = null;
+    }
 
     void Awake()
     {
+        instance = this;
         SceneManager.sceneLoaded += OnSceneLoaded;
         InputBridge.OnContextChanged += OnInputContextChanged;
         TutorialManager.OnInitialized += OnTutorialStarted;
         PlayerBody.OnLocalPlayerSpawned += OnLocalPlayerSpawned;
         PlayerBody.OnLocalPlayerDespawned += OnLocalPlayerDespawned;
+        GameManager.OnInitialized += OnGameStarted;
+        GameManager.OnDestroyed += OnGameEnded;
         if (Debug.isDebugBuild) RegisterDevCommands();
     }
 
@@ -74,7 +103,12 @@ public sealed class AchievementTracker : MonoBehaviour
         TutorialManager.OnInitialized -= OnTutorialStarted;
         PlayerBody.OnLocalPlayerSpawned -= OnLocalPlayerSpawned;
         PlayerBody.OnLocalPlayerDespawned -= OnLocalPlayerDespawned;
+        GameManager.OnInitialized -= OnGameStarted;
+        GameManager.OnDestroyed -= OnGameEnded;
         if (localInventory != null) localInventory.OnItemUsed -= OnLocalItemUsed;
+        StopWatchingGame();
+        if (reconnectService != null) reconnectService.OnConnectionLost -= OnConnectionLost;
+        if (instance == this) instance = null;
     }
 
     void OnSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -126,6 +160,17 @@ public sealed class AchievementTracker : MonoBehaviour
         PlayerBody me = PlayerBody.localPlayerBody;
         if (trap != null && me != null && IsInsideTrap(trap, me)) SteamAchievements.Unlock(SteamAchievements.IronMaiden);
     }
+
+    // EnemyPawn: the Stalker caught a player and sent them to a respawn point. Every PC gets this.
+    public static void StalkerCaught(PlayerBody player)
+    {
+        if (player == null || instance == null) return;
+        if (instance.inVoid) instance.voidHadCatch = true;
+        if (player == PlayerBody.localPlayerBody)
+        {
+            SteamAchievements.AddToStat(SteamAchievements.StatStalkerCatches, 1, SteamAchievements.StalkerCatches, SteamAchievements.StalkerCatchesGoal);
+        }
+    }
     #endregion
 
     #region Events the game already has
@@ -167,7 +212,147 @@ public sealed class AchievementTracker : MonoBehaviour
         {
             SteamAchievements.Unlock(SteamAchievements.PhotoOfPlayer);
         }
+        // Why: a use is reported only after a whole scan, and the detector does not scan in The Void or the Win Room.
+        else if (item.ItemPrefab is AnomalyDetector)
+        {
+            runUsedDetector = true;
+        }
     }
+    #endregion
+
+    #region Runs, The Void and the Stalker
+    // GameManager comes with the gameplay scene, and its events reach every PC in the session.
+    void OnGameStarted(GameManager manager)
+    {
+        // Why: the host gets this twice for one GameManager (spawned as server, then as client), and a
+        // client that reconnects gets it again for the same one. Neither starts a new run.
+        if (manager == null || manager == game) return;
+        StopWatchingGame();
+        game = manager;
+        game.OnGameReset.AddListener(OnRunStarted);
+        game.OnProgressChanged.AddListener(OnProgressChanged);
+        game.OnWrongDecision.AddListener(OnVoidEntered);
+        game.OnPunishmentTimerTick.AddListener(OnVoidTimerTick);
+        game.OnPunishmentTimerExpired.AddListener(OnVoidTimerExpired);
+        game.OnGameWon.AddListener(OnRunWon);
+        if (game.AnomalyManager != null) game.AnomalyManager.OnStateChanged += OnRoomChanged;
+        WatchConnection();
+        // Why: players join only in the lobby, so a new GameManager means a new run. The server's own
+        // OnGameReset for it can go out before a client has this object, so it may never arrive there.
+        OnRunStarted();
+    }
+
+    void OnGameEnded(GameManager manager)
+    {
+        if (manager == game) StopWatchingGame();
+    }
+
+    void StopWatchingGame()
+    {
+        if (game != null)
+        {
+            game.OnGameReset.RemoveListener(OnRunStarted);
+            game.OnProgressChanged.RemoveListener(OnProgressChanged);
+            game.OnWrongDecision.RemoveListener(OnVoidEntered);
+            game.OnPunishmentTimerTick.RemoveListener(OnVoidTimerTick);
+            game.OnPunishmentTimerExpired.RemoveListener(OnVoidTimerExpired);
+            game.OnGameWon.RemoveListener(OnRunWon);
+            if (game.AnomalyManager != null) game.AnomalyManager.OnStateChanged -= OnRoomChanged;
+        }
+        game = null;
+        runActive = false;
+        inVoid = false;
+    }
+
+    void WatchConnection()
+    {
+        if (reconnectService != null) return;
+        reconnectService = FindFirstObjectByType<SessionReconnectService>(FindObjectsInactive.Include);
+        if (reconnectService != null) reconnectService.OnConnectionLost += OnConnectionLost;
+    }
+
+    // Why: while a client is cut off it misses what the server sends (a wrong decision, a catch, the
+    // Void timer), so the run and the Void visit it is in can no longer be judged in full.
+    void OnConnectionLost()
+    {
+        runSeenWhole = false;
+        voidSeenWhole = false;
+    }
+
+    void OnRunStarted()
+    {
+        runActive = true;
+        runSeenWhole = true;
+        runProgress = 0;
+        runHadWrongDecision = false;
+        runUsedDetector = false;
+        runMostPlayers = 0;
+        inVoid = false;
+        CountPlayers();
+    }
+
+    void OnProgressChanged(int progress)
+    {
+        runProgress = progress;
+        CountPlayers();
+    }
+
+    void OnRoomChanged(AnomalyManager.RoomState room)
+    {
+        CountPlayers();
+        // Why: OnWrongDecision, which starts a Void visit, comes just after the change to the Void room itself.
+        if (!inVoid || room == AnomalyManager.RoomState.PunishmentRoom) return;
+        inVoid = false;
+        // Why: from The Void only the exit elevator leads to a normal or an anomaly room. When the
+        // timer runs out, the session goes back to the lobby instead.
+        if (room != AnomalyManager.RoomState.NormalRoom && room != AnomalyManager.RoomState.AnomalyRoom) return;
+        SteamAchievements.Unlock(SteamAchievements.VoidEscape);
+        if (!voidSeenWhole) return;
+        if (voidSeconds < VoidQuickEscapeSeconds) SteamAchievements.Unlock(SteamAchievements.VoidUnderMinute);
+        if (!voidHadCatch) SteamAchievements.Unlock(SteamAchievements.VoidNoCatch);
+    }
+
+    // A wrong decision always sends the team to The Void.
+    void OnVoidEntered()
+    {
+        runHadWrongDecision = true;
+        inVoid = true;
+        voidSeenWhole = true;
+        voidSeconds = 0;
+        voidHadCatch = false;
+    }
+
+    // Why: the Void timer ticks once a second from the moment the doors open and stops when an
+    // elevator is used, so its ticks give the time the team took to leave.
+    void OnVoidTimerTick(float secondsLeft)
+    {
+        if (inVoid) voidSeconds++;
+    }
+
+    void OnVoidTimerExpired()
+    {
+        inVoid = false;
+        SteamAchievements.Unlock(SteamAchievements.VoidTimeout);
+    }
+
+    void OnRunWon()
+    {
+        // Why: the dev console's `win` command opens the Win Room without the decisions, so it gives nothing.
+        if (game == null || runProgress < game.CorrectDecisionsToWin()) return;
+        SteamAchievements.Unlock(SteamAchievements.FirstWin);
+        if (runActive && runSeenWhole)
+        {
+            CountPlayers();
+            if (runMostPlayers == 1) SteamAchievements.Unlock(SteamAchievements.WinSolo);
+            if (!runUsedDetector) SteamAchievements.Unlock(SteamAchievements.WinNoDetector);
+            if (!runHadWrongDecision) SteamAchievements.Unlock(SteamAchievements.WinFlawless);
+        }
+        runActive = false;
+    }
+
+    // Why: no one can join during a run, but a player can leave, so this keeps the most players seen
+    // at the start, at each room and at the end.
+    void CountPlayers() => runMostPlayers = Mathf.Max(runMostPlayers, PlayerBody.ActivePlayers.Count(p => p != null));
     #endregion
 
     #region Checks
