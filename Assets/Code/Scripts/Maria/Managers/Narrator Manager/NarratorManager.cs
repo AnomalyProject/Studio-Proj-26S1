@@ -55,13 +55,13 @@ public class NarratorManager : MonoBehaviour
         // Why: BUG-M4. Every way back to the menu (pause menu, host left, kick, tutorial end) starts
         // with this event, so the line stops with the fade to black, not later in the menu.
         if (Instance == this && SessionModeManager.Instance != null)
-            SessionModeManager.Instance.OnLocalTeardownStarted += StopAndClear;
+            SessionModeManager.Instance.OnLocalTeardownStarted += OnLocalTeardown;
     }
 
     private void OnDestroy()
     {
         if (Instance == this && SessionModeManager.Instance != null)
-            SessionModeManager.Instance.OnLocalTeardownStarted -= StopAndClear;
+            SessionModeManager.Instance.OnLocalTeardownStarted -= OnLocalTeardown;
     }
     #endregion
 
@@ -240,6 +240,17 @@ public class NarratorManager : MonoBehaviour
             // Play the dequeued entry and pass along its trigger-once request and callback
             PlayEntry(item.entry, item.callback, item.triggerOnceRequested);
         }
+    }
+
+    // The local session ends: every way back to the menu starts here.
+    private void OnLocalTeardown()
+    {
+        StopAndClear();
+
+        // Why: a trigger-once line plays once per session. The list used to last until the game closed,
+        // so a tutorial started again from the menu skipped its Intro, and only the Intro's end opens the
+        // first room's doors. Lines kept in the save (FirstTimeOnly) stay done.
+        IgnoredIDs.Clear();
     }
 
     private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
