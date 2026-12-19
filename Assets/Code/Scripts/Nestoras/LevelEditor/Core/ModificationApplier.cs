@@ -236,6 +236,19 @@ public class ModificationApplier : MonoBehaviour
 #endregion
 
     #region Field Setting
+    // Why: an anomaly that touches fields this applier cannot reach (LODGroup data has no applier) logged one warning
+    // per field every time it showed: 2,376 warnings and a ~0.6 s freeze for Pizza's "Dishes Cleaned (Kitchen)".
+    // Each distinct warning is now logged once per Play session.
+    private static readonly HashSet<string> LoggedWarnings = new HashSet<string>();
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetLoggedWarnings() => LoggedWarnings.Clear();
+
+    private static void WarnOnce(string message)
+    {
+        if (LoggedWarnings.Add(message)) Debug.LogWarning(message);
+    }
+
     private void SetField(Component target, FieldSnapshot field)
     {
         if (target == null) return;
@@ -381,7 +394,7 @@ public class ModificationApplier : MonoBehaviour
                 return list;
             }
 
-            Debug.LogWarning($"Index access on non-collection: {token}");
+            WarnOnce($"Index access on non-collection: {token}");
             return current;
         }
 
@@ -389,7 +402,7 @@ public class ModificationApplier : MonoBehaviour
         MemberInfo member = FindMember(currentType, token);
         if (member == null)
         {
-            Debug.LogWarning($"Missing member {token} on {currentType}");
+            WarnOnce($"Missing member {token} on {currentType}");
             return current;
         }
         object next = member switch
@@ -414,11 +427,11 @@ public class ModificationApplier : MonoBehaviour
             {
                 // Allow null assignment for reference types
                 if (!f.FieldType.IsValueType) f.SetValue(current, null);
-                else Debug.LogWarning($"Attempting to set null to value type field {f.Name} on {currentType}");
+                else WarnOnce($"Attempting to set null to value type field {f.Name} on {currentType}");
             }
             else
             {
-                if (!f.FieldType.IsAssignableFrom(updatedNext.GetType())) Debug.LogWarning($"Type mismatch: {f.FieldType} <- {updatedNext?.GetType()} on {currentType}.{f.Name}");
+                if (!f.FieldType.IsAssignableFrom(updatedNext.GetType())) WarnOnce($"Type mismatch: {f.FieldType} <- {updatedNext?.GetType()} on {currentType}.{f.Name}");
                 else f.SetValue(current, updatedNext);
             }
         }
@@ -427,11 +440,11 @@ public class ModificationApplier : MonoBehaviour
             if (updatedNext == null)
             {
                 if (!p.PropertyType.IsValueType && p.CanWrite) p.SetValue(current, null);
-                else Debug.LogWarning($"Attempting to set null to value type or read-only property {p.Name} on {currentType}");
+                else WarnOnce($"Attempting to set null to value type or read-only property {p.Name} on {currentType}");
             }
             else
             {
-                if (!p.PropertyType.IsAssignableFrom(updatedNext.GetType())) Debug.LogWarning($"Type mismatch: {p.PropertyType} <- {updatedNext?.GetType()}");
+                if (!p.PropertyType.IsAssignableFrom(updatedNext.GetType())) WarnOnce($"Type mismatch: {p.PropertyType} <- {updatedNext?.GetType()}");
                 else if (p.CanWrite) p.SetValue(current, updatedNext);
             }
         }
