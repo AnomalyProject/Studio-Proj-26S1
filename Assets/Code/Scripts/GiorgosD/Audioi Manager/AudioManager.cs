@@ -30,6 +30,12 @@ public class AudioManager : MonoBehaviour
     [SerializeField] private string sfxVolume;
     [SerializeField] private string uiVolume;
 
+    // Why: the team asked for quieter music (2026-12-19). The music slider keeps its range and the saved
+    // values; the music channel is scaled by this before it reaches the mixer, so 100% now plays at 35%
+    // of the old level (about -9 dB). Menu, map and credits music all go through this channel.
+    [SerializeField, Range(0f, 1f), Tooltip("Loudest music level, as a share of the full mixer level. At 1 the music slider's 100% is 0 dB.")]
+    private float musicLevel = 0.35f;
+
     [Header("Mixer Groups")]
     [SerializeField] private AudioMixerGroup musicGroup;
     [SerializeField] private AudioMixerGroup sfxGroup;
@@ -116,6 +122,8 @@ public class AudioManager : MonoBehaviour
             case AudioChannel.UI: param = uiVolume;
                 break;
         }
+
+        if (channel == AudioChannel.Music) normalizedVolume *= musicLevel;
 
         float dB = Mathf.Log10(Mathf.Clamp(normalizedVolume, 0.0001f, 1f)) * 20f;
         audioMixer.SetFloat(param, dB);
