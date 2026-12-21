@@ -27,7 +27,8 @@ pipeline {
         ANOMALY_DISCORD_WEBHOOK_URL = credentials('PROJECT_ANOMALY_DISCORD_WEBHOOK_BUILD_RESULT')
         ANOMALY_DISCORD_WEBHOOK_MERGE_URL = credentials('PROJECT_ANOMALY_DISCORD_WEBHOOK_MERGE')
         UNITY_LOG_PATH = "${env.WORKSPACE}\\unity_build.log"
-        GAME_VERSION = "0.1.${env.BUILD_NUMBER}"
+        // Why: the Steam release is version 1.0. The Jenkins build number keeps each build's version unique.
+        GAME_VERSION = "1.0.${env.BUILD_NUMBER}"
     }
 
     stages {
