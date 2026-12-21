@@ -57,6 +57,8 @@ public class FPSController : MonoBehaviour
     private bool isSprinting = false;
     private float targetHeight;
     private float targetCameraLocalY;
+    // Layers that can stop the player from standing up (set in Awake)
+    private int standUpBlockers;
     
     // Cached camera holder standing Y so crouch offset is relative
     private float cameraStandingLocalY;
@@ -82,6 +84,12 @@ public class FPSController : MonoBehaviour
         targetHeight = standingHeight;
         cameraStandingLocalY = cameraHolder != null ? cameraHolder.localPosition.y : standingHeight * 0.85f;
         targetCameraLocalY = cameraStandingLocalY;
+
+        // Why: the stand-up check must see everything this body collides with, except players:
+        // our own capsule is on the Player layer too.
+        for (int layer = 0; layer < 32; layer++)
+            if (layer != gameObject.layer && !Physics.GetIgnoreLayerCollision(gameObject.layer, layer))
+                standUpBlockers |= 1 << layer;
     }
 
     private void Update()
@@ -134,12 +142,23 @@ public class FPSController : MonoBehaviour
             {
                 // Stay crouched – cancel the toggle
                 isCrouching = true;
+                Debug.Log("Crouch: no room to stand up here, staying crouched.");
             }
         }
     }
 
     private void SmoothCrouchTransition()
     {
+        // Why: standing up takes about half a second and the player can keep walking meanwhile.
+        // If something is now over the body, crouch again instead of growing into it.
+        if (!isCrouching && character.height < targetHeight - 0.01f && !CanStandUp())
+        {
+            isCrouching = true;
+            targetHeight = crouchHeight;
+            targetCameraLocalY = cameraStandingLocalY * (crouchHeight / standingHeight);
+            Debug.Log("Crouch: something is over the head while standing up, crouching again.");
+        }
+
         // Smoothly resize the CharacterController
         character.height = Mathf.Lerp(character.height, targetHeight, crouchTransitionSpeed * Time.deltaTime);
 
@@ -157,19 +176,14 @@ public class FPSController : MonoBehaviour
 
     private bool CanStandUp()
     {
-        // Cast upward from current position to check for overhead obstacles
-     
-        float distance = standingHeight - character.height;
-
-        Vector3 origin = transform.position + Vector3.up * character.height;
-
-        return !Physics.SphereCast(
-          origin,
-          character.radius * 0.35f,
-          Vector3.up,
-          out _,
-          distance
-        );
+        // Why: the old check was a thin sphere cast from the crouched head. It missed anything already
+        // over the head or over the front of the body, so players stood up through low counters and
+        // ended up out of bounds (Pizzeria, playtest 2026-12-20). Test the whole standing body instead:
+        // the controller's capsule at standing height, 2 cm thinner so walls the player touches don't count.
+        float radius = character.radius - 0.02f;
+        Vector3 bottom = transform.position + Vector3.up * character.radius;
+        Vector3 top = transform.position + Vector3.up * (standingHeight - character.radius);
+        return !Physics.CheckCapsule(bottom, top, radius, standUpBlockers, QueryTriggerInteraction.Ignore);
     }
     #endregion
 
