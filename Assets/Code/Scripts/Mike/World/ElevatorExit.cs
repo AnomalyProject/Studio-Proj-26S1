@@ -32,8 +32,9 @@ public class ElevatorExit : LevelExitPoint
     [SerializeField] private AudioClip openClip;
     [SerializeField] private AudioClip closeClip;
 
-    // Longest time the doors stay closed waiting for the next map on this machine.
-    private const float MaxDoorHoldSeconds = 20f;
+    // Longest hold when this machine already shows the next map but the host's go-ahead never came.
+    // Without a map the doors stay closed: they never open onto empty space.
+    private const float MaxDoorHoldSeconds = 60f;
     private Coroutine doorHoldRoutine;
     private float speedBeforeHold = 1f;
 
@@ -139,32 +140,55 @@ public class ElevatorExit : LevelExitPoint
     }
     public void AnimEvent_FullyOpened() => OnFullyOpened?.Invoke();
     public void AnimEvent_FullyClosed() => OnFullyClosed?.Invoke();
-    // Why: the Full Loop clip starts opening the doors ~12.9 s after the press on every machine,
-    // whether or not that machine has the next map yet. On a slow PC the doors opened onto nothing.
-    // Hold them closed (the ride keeps shaking) until this machine shows the new map, at most
-    // MaxDoorHoldSeconds. Only during a gameplay map change: the lobby and tutorial have no GameManager.
+    // Why: the Full Loop clip starts opening the doors ~12.9 s after the press on every machine, and the
+    // Open clip at the start of a game, whether or not the players have the next map. A slow PC was left
+    // behind, and its doors opened onto nothing. Hold them closed (the ride keeps shaking) until the host
+    // says every player shows the new room and this machine shows it too.
+    // Only in gameplay: the lobby and tutorial have no GameManager.
     public void AnimEvent_OnStartOpen()
     {
-        if (IsWaitingForMap())
+        if (MustHoldDoors())
         {
-            if (doorHoldRoutine == null) doorHoldRoutine = StartCoroutine(HoldDoorsForMap());
+            if (doorHoldRoutine == null) doorHoldRoutine = StartCoroutine(HoldDoors());
             return;
         }
 
         OnStartOpen?.Invoke();
     }
 
-    private static bool IsWaitingForMap() => GameManager.Instance != null && GameManager.Instance.IsWaitingForMap;
+    private static bool MustHoldDoors() => GameManager.Instance != null && !GameManager.Instance.CanOpenDoors;
 
-    private IEnumerator HoldDoorsForMap()
+    // Why: between two map scenes this machine has no floor outside the elevator.
+    private static bool HasMapHere() => GameManager.Instance != null && GameManager.Instance.AnomalyManager != null
+        && GameManager.Instance.AnomalyManager.ActiveMap != null;
+
+    private IEnumerator HoldDoors()
     {
         speedBeforeHold = anim.speed > 0f ? anim.speed : 1f;
         anim.speed = 0f;
 
         float giveUpAt = Time.unscaledTime + MaxDoorHoldSeconds;
-        while (IsWaitingForMap() && Time.unscaledTime < giveUpAt) yield return null;
+        bool warnedNoMap = false;
+        while (MustHoldDoors())
+        {
+            if (Time.unscaledTime >= giveUpAt)
+            {
+                // Why: a lost go-ahead must not keep the doors shut forever, but they never open onto empty space.
+                if (HasMapHere())
+                {
+                    Debug.LogWarning($"[ElevatorExit] {name}: no go-ahead from the host within {MaxDoorHoldSeconds} s. Opening the doors.");
+                    break;
+                }
 
-        if (IsWaitingForMap()) Debug.LogWarning($"[ElevatorExit] {name}: the next map did not appear within {MaxDoorHoldSeconds} s. Opening the doors anyway.");
+                if (!warnedNoMap)
+                {
+                    Debug.LogWarning($"[ElevatorExit] {name}: the next map did not appear within {MaxDoorHoldSeconds} s. Keeping the doors closed until it does.");
+                    warnedNoMap = true;
+                }
+            }
+
+            yield return null;
+        }
 
         ReleaseDoorHold();
         OnStartOpen?.Invoke();

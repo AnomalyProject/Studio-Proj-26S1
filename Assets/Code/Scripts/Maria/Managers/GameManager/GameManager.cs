@@ -1,6 +1,7 @@
 using PurrNet;
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
 
@@ -59,6 +60,22 @@ public class GameManager : NetworkBehaviour
     // Set on every machine when an elevator is used, cleared when that machine shows the next map.
     // ElevatorExit holds its doors closed while it is set.
     public bool IsWaitingForMap { get; private set; }
+
+    // Why: each machine used to open its doors as soon as it had the next map itself, so a slow PC
+    // was left behind, and after 20 s its doors opened onto empty space. Now the host opens
+    // everyone's doors together, once every player shows the next room.
+    public bool DoorsReleased { get; private set; }
+    public bool CanOpenDoors => DoorsReleased && !IsWaitingForMap;
+
+    // Longest wait for a slow player, from the elevator press, before the others' doors open anyway.
+    private const float MaxWaitForPlayersSeconds = 45f;
+
+    // Server only: players who do not show the next room yet, and the room they wait for.
+    private readonly HashSet<PlayerID> playersLoadingMap = new();
+    private int awaitedStateSerial;
+    private bool isWaitingForPlayers;
+    private float doorWaitStartTime;
+    private Coroutine doorWaitRoutine;
 
     // Server only: the doors finished opening before the next room's state was applied.
     private bool doorsOpenedBeforeState;
@@ -142,6 +159,8 @@ public class GameManager : NetworkBehaviour
             mapChangeCoroutine = null;
         }
 
+        // Why: before PickStartingMap, which can register the first room at once.
+        BeginDoorWait_Server();
         PickStartingMap();
         SetElevatorInteraction(entryEnabled: false, exitEnabled: true); // unique to first round.
 
@@ -233,11 +252,13 @@ public class GameManager : NetworkBehaviour
     private void HandleElevatorInteracted(LevelExitPoint usedElevator, bool decision)
     {
         // Why: every machine plays the door animation, so every machine waits for its own copy of
-        // the next map before the doors open (see ElevatorExit.AnimEvent_OnStartOpen).
+        // the next map, and for the host's go-ahead, before the doors open (see ElevatorExit.AnimEvent_OnStartOpen).
         IsWaitingForMap = true;
+        DoorsReleased = false;
 
         if (!isServer || !TryStartCooldown()) return;
 
+        BeginDoorWait_Server();
         doorsOpenedBeforeState = false;
 
         //===========DO NOT TOUCH -> TELEMETRY DATA=========== :)
@@ -495,6 +516,77 @@ public class GameManager : NetworkBehaviour
     }
     #endregion
 
+    #region Door Gate
+    /// <summary>
+    /// Server: keeps every player's elevator doors closed until all of them show the next room.
+    /// Called at each elevator press and at the start of a game.
+    /// </summary>
+    private void BeginDoorWait_Server()
+    {
+        playersLoadingMap.Clear();
+        IReadOnlyList<PlayerID> players = networkManager.players;
+        for (int i = 0; i < players.Count; i++) playersLoadingMap.Add(players[i]);
+
+        awaitedStateSerial = anomalyManager.StateSerial + 1;
+        doorWaitStartTime = Time.unscaledTime;
+        isWaitingForPlayers = true;
+
+        if (doorWaitRoutine != null) StopCoroutine(doorWaitRoutine);
+        doorWaitRoutine = StartCoroutine(WatchDoorWait_Server());
+    }
+
+    // Why: a player who leaves never reports, and one stuck PC must not keep everyone in the elevator.
+    private IEnumerator WatchDoorWait_Server()
+    {
+        WaitForSecondsRealtime interval = new(0.25f);
+        while (isWaitingForPlayers)
+        {
+            playersLoadingMap.RemoveWhere(player => !IsConnected(player));
+
+            if (playersLoadingMap.Count == 0) ReleaseDoors_Server(timedOut: false);
+            else if (Time.unscaledTime - doorWaitStartTime >= MaxWaitForPlayersSeconds) ReleaseDoors_Server(timedOut: true);
+            else yield return interval;
+        }
+
+        doorWaitRoutine = null;
+    }
+
+    // Why: nobody owns the GameManager, so any player may report; the server only takes the sender's own report.
+    [ServerRpc(requireOwnership: false)]
+    private void ReportMapShown_ServerRpc(int stateSerial, RPCInfo info = default)
+    {
+        if (!isWaitingForPlayers || stateSerial < awaitedStateSerial) return;
+        if (!playersLoadingMap.Remove(info.sender)) return;
+
+        if (playersLoadingMap.Count == 0) ReleaseDoors_Server(timedOut: false);
+    }
+
+    private void ReleaseDoors_Server(bool timedOut)
+    {
+        if (!isWaitingForPlayers) return;
+        isWaitingForPlayers = false;
+
+        float waited = Time.unscaledTime - doorWaitStartTime;
+        if (timedOut) Debug.LogWarning($"[GameManager] {playersLoadingMap.Count} player(s) still loading the next room after {waited:F1} s. Opening the elevator doors for the others.");
+        else Debug.Log($"[GameManager] Every player shows the next room after {waited:F1} s. Opening the elevator doors.");
+
+        playersLoadingMap.Clear();
+        ReleaseDoors_ObserversRpc();
+    }
+
+    // Why: bufferLast, so a player whose GameManager appears late (a slow start, a rejoin) still gets the go-ahead.
+    [ObserversRpc(bufferLast: true)]
+    private void ReleaseDoors_ObserversRpc() => DoorsReleased = true;
+
+    private bool IsConnected(PlayerID player)
+    {
+        IReadOnlyList<PlayerID> players = networkManager.players;
+        for (int i = 0; i < players.Count; i++)
+            if (players[i] == player) return true;
+        return false;
+    }
+    #endregion
+
     #region Helpers
 
     [ObserversRpc]
@@ -563,7 +655,12 @@ public class GameManager : NetworkBehaviour
 
     private void ResetCooldown() => ElevatorCoolDown = false;
 
-    private void HandleMapApplied(GameMap _) => IsWaitingForMap = false;
+    // Why: the host opens everyone's doors once every player reports the room it waits for.
+    private void HandleMapApplied(GameMap _)
+    {
+        IsWaitingForMap = false;
+        if (isSpawned) ReportMapShown_ServerRpc(anomalyManager.StateSerial);
+    }
 
     private void LogProgress(string context) => Debug.Log($"[GameManager] {context} | Progress: {CurrentProgress} / {requiredCorrectDecisions}");
 

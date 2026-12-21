@@ -27,6 +27,10 @@ public class AnomalyManager : NetworkBehaviour
         public NetworkID entryPointID;
         public Vector3 entryPosition;
         public Quaternion entryRotation;
+
+        // Why: numbers the rooms the server sends. A player's "map shown" report names its room,
+        // so a late report from the previous room never opens the doors of the next one.
+        public int serial;
     }
 
     public event Action<RoomState> OnStateChanged;
@@ -57,6 +61,7 @@ public class AnomalyManager : NetworkBehaviour
 
     public RoomState CurrentState => currentMapState.roomState;
     public bool HasAnomaly => currentMapState.roomState == RoomState.AnomalyRoom;
+    public int StateSerial => currentMapState.serial;
     public MapOrientor MapOrientor => mapOrientor;
     public GameMap ActiveMap => activeMap;
 
@@ -155,6 +160,7 @@ public class AnomalyManager : NetworkBehaviour
     {
         await ResolveMapReferences(nextState);
 
+        nextState.serial = currentMapState.serial + 1;
         currentMapState = nextState;
         UpdateEntryPointData();
         BroadcastState_ObserversRpc(currentMapState);
