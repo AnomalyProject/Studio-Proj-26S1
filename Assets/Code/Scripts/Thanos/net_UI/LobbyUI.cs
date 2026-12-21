@@ -213,7 +213,10 @@ public class LobbyUI : MonoBehaviour
         //hostControlsRoot.SetActive(isLobby && isHost);
         //leftControlsRoot.SetActive(isLobby);
         
-        multiplayerSettings.SetActive(isHost && isLobby && SteamSessionBridge.Instance != null);
+        // Why: these settings sit on the lobby's blackboard, which every Single scene load destroys
+        // (a match, a new lobby), while this UI lives on in DontDestroyOnLoad.
+        if (multiplayerSettings != null)
+            multiplayerSettings.SetActive(isHost && isLobby && SteamSessionBridge.Instance != null);
 
         ApplyLobbySettings(sessionData, isHost);
         
